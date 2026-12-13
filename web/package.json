@@ -1,0 +1,26 @@
+{
+  "name": "fridgenote-web",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "nuxt generate",
+    "build:server": "nuxt build",
+    "dev": "nuxt dev",
+    "generate": "nuxt generate",
+    "preview": "nuxt preview",
+    "postinstall": "nuxt prepare"
+  },
+  "dependencies": {
+    "konva": "^10.8.0",
+    "nuxt": "^4.6.1",
+    "vue": "^3.5.43",
+    "vue-konva": "^4.0.1",
+    "vue-router": "^5.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "sass": "^1.105.1",
+    "typescript": "^6.0.3",
+    "vue-tsc": "^3.3.14"
+  }
+}

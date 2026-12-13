@@ -1,0 +1,16 @@
+@use 'variables';
+@use 'device';
+@use 'ui';
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: #EDE7DA;
+}
+
+button { font-family: var(--font-main); }

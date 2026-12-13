@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+web/node_modules/
+
+# Builds
+dist/
+web/dist/
+web/.output/
+web/.nuxt/
+web/.nitro/
+web/.data/
+web/.cache/
+coverage/
+*.tsbuildinfo
+
+# Env (templates — .env.example)
+.env
+.env.*
+!.env.example
+
+# Logs / OS / IDE
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.fleet/

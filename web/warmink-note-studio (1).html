@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WarmInk — Note Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Caveat:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --cream:#FDFBF7;
+    --sand:#F5F0E6;
+    --paper:#FFFFFF;
+    --charcoal:#1A1A1A;
+    --charcoal-soft:#544E46;
+    --muted:#9A9186;
+    --line:#E9E1D2;
+    --terracotta:#D9534F;
+    --terracotta-dark:#B8423E;
+    --terracotta-wash:#F7E4E1;
+    --oak-1:#E3C296;
+    --oak-2:#C89B6C;
+    --oak-3:#A87C4F;
+    --oak-4:#7C572F;
+    --ink-red:#C23B33;
+    --shadow: 0 20px 40px -20px rgba(60,45,25,0.35);
+  }
+
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:#EDE7DA;
+    font-family:'Inter',sans-serif;
+    color:var(--charcoal);
+    display:flex;
+    justify-content:center;
+    padding:28px 12px;
+    min-height:100vh;
+  }
+
+  /* Phone frame for presentation */
+  .device{
+    width:390px;
+    max-width:100%;
+    background:var(--cream);
+    border-radius:44px;
+    box-shadow: 0 40px 80px -30px rgba(40,30,15,0.45), 0 0 0 10px #16130E;
+    overflow:hidden;
+    position:relative;
+  }
+  .notch{
+    position:absolute; top:0; left:50%; transform:translateX(-50%);
+    width:120px; height:26px; background:#16130E; border-radius:0 0 16px 16px; z-index:50;
+  }
+  .screen{
+    padding-top:44px;
+    display:flex;
+    flex-direction:column;
+    min-height:844px;
+  }
+
+  /* ---------- TOP NAV ---------- */
+  .topnav{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:6px 20px 12px;
+  }
+  .navbtn{
+    width:38px;height:38px;border-radius:12px;
+    display:flex;align-items:center;justify-content:center;
+    background:var(--paper); border:1px solid var(--line);
+    color:var(--charcoal-soft);
+  }
+  .nav-right{display:flex; align-items:center; gap:10px;}
+  .avatar{
+    width:34px;height:34px;border-radius:50%;
+    background:linear-gradient(135deg,#F0C36D,#D9534F);
+    display:flex;align-items:center;justify-content:center;
+    color:#fff; font-weight:700; font-size:13px;
+    border:2px solid var(--paper); box-shadow:0 0 0 1px var(--line);
+  }
+
+  /* ---------- DEVICE HEADER ---------- */
+  .header{
+    padding:4px 20px 14px;
+  }
+  .eyebrow{
+    font-size:11px; letter-spacing:.08em; text-transform:uppercase;
+    color:var(--muted); font-weight:600; margin:0 0 2px;
+  }
+  .device-title{
+    display:flex; align-items:center; gap:10px;
+  }
+  .device-title h1{
+    font-size:22px; font-weight:800; margin:0; letter-spacing:-0.02em;
+  }
+  .status-pill{
+    display:inline-flex; align-items:center; gap:5px;
+    font-size:12px; font-weight:600; color:#3F8A57;
+    background:#E7F3EA; padding:4px 9px 4px 7px; border-radius:100px;
+  }
+  .dot{width:6px;height:6px;border-radius:50%;background:#3F8A57; box-shadow:0 0 0 3px #3F8A5730;}
+  .battery{
+    display:flex; align-items:center; gap:5px; margin-left:auto;
+    font-size:12px; font-weight:600; color:var(--charcoal-soft);
+  }
+
+  /* ---------- ENV WIDGET ---------- */
+  .env-bar{
+    margin:10px 20px 0;
+    background:var(--paper);
+    border:1px solid var(--line);
+    border-radius:16px;
+    padding:12px 14px;
+    display:flex; align-items:stretch; gap:0;
+  }
+  .env-item{
+    flex:1; display:flex; align-items:center; gap:10px; padding:2px 8px;
+  }
+  .env-icon{
+    width:34px;height:34px;border-radius:10px;
+    display:flex;align-items:center;justify-content:center;
+    background:var(--sand); color:var(--terracotta-dark); flex-shrink:0;
+  }
+  .env-icon.humid{ color:#4472A8; background:#E8EEF6; }
+  .env-val{font-size:16px; font-weight:700; line-height:1.1;}
+  .env-label{font-size:11px; color:var(--muted); font-weight:500; margin-top:1px;}
+  .env-divider{width:1px; background:var(--line); margin:2px 2px;}
+
+  /* ---------- PREVIEW CANVAS (SIGNATURE) ---------- */
+  .preview-wrap{
+    padding:18px 20px 8px;
+  }
+  .preview-label{
+    display:flex; align-items:center; justify-content:space-between;
+    margin-bottom:10px;
+  }
+  .preview-label span{ font-size:13px; font-weight:600; color:var(--charcoal-soft); }
+  .preview-label .live{
+    font-size:11px; font-weight:700; color:var(--terracotta-dark);
+    display:flex; align-items:center; gap:4px;
+  }
+  .live .dot{background:var(--terracotta); box-shadow:0 0 0 3px #D9534F2A;}
+
+  .oak-frame{
+    position:relative;
+    aspect-ratio:4/3;
+    width:100%;
+    border-radius:14px;
+    padding:16px;
+    background:
+      repeating-linear-gradient(100deg,
+        rgba(90,58,26,0.10) 0px, rgba(90,58,26,0.10) 1px,
+        transparent 2px, transparent 7px),
+      repeating-linear-gradient(96deg,
+        rgba(255,235,205,0.18) 0px, rgba(255,235,205,0.18) 2px,
+        transparent 3px, transparent 11px),
+      linear-gradient(155deg, var(--oak-1) 0%, var(--oak-2) 38%, var(--oak-3) 72%, var(--oak-4) 100%);
+    box-shadow: var(--shadow), inset 0 2px 3px rgba(255,240,215,0.5), inset 0 -3px 6px rgba(60,35,10,0.35);
+  }
+  .oak-frame::before{
+    content:"";
+    position:absolute; inset:16px;
+    border-radius:4px;
+    box-shadow: inset 0 0 0 1px rgba(60,35,10,0.45), inset 0 2px 4px rgba(0,0,0,0.25);
+    pointer-events:none;
+  }
+  .eink-screen{
+    position:relative;
+    width:100%; height:100%;
+    background:#FCFCFA;
+    border-radius:3px;
+    overflow:hidden;
+    box-shadow: inset 0 0 14px rgba(0,0,0,0.06);
+    display:flex; flex-direction:column; justify-content:center; padding:22px 24px;
+  }
+  .eink-screen::after{ /* faint e-ink grain */
+    content:""; position:absolute; inset:0;
+    background-image:radial-gradient(rgba(0,0,0,0.025) 1px, transparent 1px);
+    background-size:3px 3px; mix-blend-mode:multiply;
+  }
+  .note-text{
+    font-family:'Caveat',cursive;
+    font-size:32px; font-weight:600; line-height:1.25;
+    color:var(--charcoal); position:relative; z-index:2;
+    max-width:88%;
+  }
+  .timestamp{
+    position:absolute; top:12px; left:14px;
+    font-family:'Inter',sans-serif; font-size:10px; font-weight:600;
+    color:#B8B0A2; letter-spacing:.03em; z-index:2;
+  }
+  .heart-mark{
+    position:absolute; bottom:12px; right:14px; z-index:2;
+    color:var(--ink-red);
+  }
+
+  /* ---------- BOTTOM SHEET ---------- */
+  .sheet{
+    margin-top:auto;
+    background:var(--paper);
+    border-top-left-radius:28px; border-top-right-radius:28px;
+    box-shadow: 0 -10px 30px rgba(40,30,15,0.08);
+    padding:12px 20px 22px;
+    border-top:1px solid var(--line);
+  }
+  .grabber{
+    width:38px; height:4px; border-radius:4px; background:var(--line);
+    margin:0 auto 14px;
+  }
+
+  .segmented{
+    display:flex; background:var(--sand); border-radius:12px; padding:4px; gap:4px;
+    margin-bottom:16px;
+  }
+  .segmented button{
+    flex:1; border:none; background:transparent; padding:9px 4px;
+    font-family:'Inter',sans-serif; font-size:12.5px; font-weight:600; color:var(--muted);
+    border-radius:9px; cursor:pointer; transition:.15s;
+  }
+  .segmented button.active{
+    background:var(--paper); color:var(--charcoal);
+    box-shadow:0 2px 6px rgba(0,0,0,0.08);
+  }
+
+  .field-label{
+    font-size:12px; font-weight:700; color:var(--charcoal-soft);
+    text-transform:uppercase; letter-spacing:.05em; margin:0 0 8px;
+  }
+
+  .text-input{
+    background:var(--sand); border:1px solid var(--line); border-radius:14px;
+    padding:14px 14px 12px; margin-bottom:14px;
+  }
+  .text-input textarea{
+    width:100%; border:none; background:transparent; resize:none;
+    font-family:'Inter',sans-serif; font-size:14.5px; color:var(--charcoal);
+    outline:none; min-height:44px; line-height:1.4;
+  }
+  .text-input textarea::placeholder{ color:var(--muted); }
+
+  .input-controls{
+    display:flex; align-items:center; justify-content:space-between;
+    margin-top:10px; padding-top:10px; border-top:1px solid var(--line);
+  }
+  .font-chips{ display:flex; gap:6px; }
+  .chip{
+    font-size:11.5px; font-weight:600; padding:6px 10px; border-radius:100px;
+    border:1px solid var(--line); background:var(--paper); color:var(--charcoal-soft);
+    cursor:pointer;
+  }
+  .chip.active{ background:var(--charcoal); color:var(--cream); border-color:var(--charcoal); }
+  .chip.handwritten{ font-family:'Caveat',cursive; font-size:14px; }
+
+  .size-slider{ display:flex; align-items:center; gap:8px; }
+  .size-slider input[type=range]{
+    -webkit-appearance:none; width:64px; height:3px; border-radius:3px;
+    background:var(--line); outline:none;
+  }
+  .size-slider input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; width:15px; height:15px; border-radius:50%;
+    background:var(--terracotta); border:2px solid var(--paper); box-shadow:0 0 0 1px var(--terracotta);
+    cursor:pointer;
+  }
+
+  .sticker-row{
+    display:flex; gap:10px; overflow-x:auto; padding:2px 2px 16px;
+    scrollbar-width:none;
+  }
+  .sticker-row::-webkit-scrollbar{ display:none; }
+  .sticker{
+    flex:0 0 auto; width:52px; height:52px; border-radius:14px;
+    background:var(--sand); border:1px solid var(--line);
+    display:flex; align-items:center; justify-content:center;
+    font-size:22px; cursor:pointer; transition:.15s;
+  }
+  .sticker.selected{ background:var(--terracotta-wash); border-color:var(--terracotta); }
+  .sticker.warn{ color:var(--terracotta-dark); }
+
+  .cta{
+    width:100%; border:none; border-radius:16px; padding:17px;
+    font-family:'Inter',sans-serif; font-size:15.5px; font-weight:700;
+    color:#fff; letter-spacing:.01em;
+    background:linear-gradient(180deg, #E06661 0%, var(--terracotta-dark) 100%);
+    box-shadow:0 10px 22px -8px rgba(217,83,79,0.55), inset 0 1px 0 rgba(255,255,255,0.25);
+    display:flex; align-items:center; justify-content:center; gap:8px;
+    cursor:pointer; margin-top:2px;
+  }
+  .cta:active{ transform:translateY(1px); box-shadow:0 6px 14px -8px rgba(217,83,79,0.55); }
+
+  .home-indicator{
+    width:120px; height:4px; border-radius:4px; background:#D9D2C4; margin:12px auto 0;
+  }
+</style>
+</head>
+<body>
+
+<div class="device">
+  <div class="notch"></div>
+  <div class="screen">
+
+    <!-- TOP NAV -->
+    <div class="topnav">
+      <div class="navbtn" aria-label="Back to all devices">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </div>
+      <div class="nav-right">
+        <div class="avatar">MK</div>
+        <div class="navbtn" aria-label="Device settings">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 004.6 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.6a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+        </div>
+      </div>
+    </div>
+
+    <!-- DEVICE HEADER -->
+    <div class="header">
+      <p class="eyebrow">WarmInk Magnet</p>
+      <div class="device-title">
+        <h1>Kitchen Fridge</h1>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px; margin-top:8px;">
+        <span class="status-pill"><span class="dot"></span>Online</span>
+        <span class="battery">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 10v4" stroke-linecap="round"/><rect x="4" y="9" width="12" height="6" rx="1" fill="currentColor" stroke="none" opacity=".85"/></svg>
+          85%
+        </span>
+      </div>
+    </div>
+
+    <!-- ENV WIDGET -->
+    <div class="env-bar">
+      <div class="env-item">
+        <div class="env-icon">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 14.76V3.5a2.5 2.5 0 00-5 0v11.26a4.5 4.5 0 105 0z"/></svg>
+        </div>
+        <div>
+          <div class="env-val">23.5°C</div>
+          <div class="env-label">Temperature</div>
+        </div>
+      </div>
+      <div class="env-divider"></div>
+      <div class="env-item">
+        <div class="env-icon humid">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5s6.5 7.02 6.5 11.5a6.5 6.5 0 11-13 0C5.5 9.52 12 2.5 12 2.5z"/></svg>
+        </div>
+        <div>
+          <div class="env-val">52%</div>
+          <div class="env-label">Humidity</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LIVE PREVIEW -->
+    <div class="preview-wrap">
+      <div class="preview-label">
+        <span>Live preview on magnet</span>
+        <span class="live"><span class="dot"></span>Syncing</span>
+      </div>
+      <div class="oak-frame">
+        <div class="eink-screen">
+          <span class="timestamp">16:10</span>
+          <div class="note-text">Привіт! Купи<br/>каву і хліб</div>
+          <svg class="heart-mark" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-6.7-4.35-9.3-8.1C.6 9.9 1.4 6.2 4.6 4.9c2-.8 4.1 0 5.4 1.8.5.7.8 1 .8 1s.3-.3.8-1c1.3-1.8 3.4-2.6 5.4-1.8 3.2 1.3 4 5 1.9 8-2.6 3.75-9.3 8.1-9.3 8.1z"/></svg>
+        </div>
+      </div>
+    </div>
+
+    <!-- BOTTOM SHEET -->
+    <div class="sheet">
+      <div class="grabber"></div>
+
+      <div class="segmented">
+        <button class="active">Type Note</button>
+        <button>Draw / Doodle</button>
+        <button>Weather Only</button>
+      </div>
+
+      <p class="field-label">Your message</p>
+      <div class="text-input">
+        <textarea placeholder="Type your note here...">Привіт! Купи каву і хліб ❤️</textarea>
+        <div class="input-controls">
+          <div class="font-chips">
+            <span class="chip handwritten active">Handwritten</span>
+            <span class="chip">Round</span>
+            <span class="chip">Minimalist</span>
+          </div>
+          <div class="size-slider">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#9A9186" stroke-width="2.5"><path d="M6 12h12"/></svg>
+            <input type="range" min="1" max="10" value="7">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9A9186" stroke-width="2.5"><path d="M12 6v12M6 12h12"/></svg>
+          </div>
+        </div>
+      </div>
+
+      <p class="field-label">Add a sticker</p>
+      <div class="sticker-row">
+        <div class="sticker selected">❤️</div>
+        <div class="sticker">☕</div>
+        <div class="sticker">🍞</div>
+        <div class="sticker">☀️</div>
+        <div class="sticker warn">⚠️</div>
+      </div>
+
+      <button class="cta">
+        Send to Magnet
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+      </button>
+
+      <div class="home-indicator"></div>
+    </div>
+
+  </div>
+</div>
+
+</body>
+</html>

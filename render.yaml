@@ -1,0 +1,30 @@
+# Render Blueprint: один Web Service — NestJS віддає /api/* і статичну Nuxt SPA з web/.output/public.
+# Секрети тут не зберігаються: sync: false -> Render попросить значення при створенні Blueprint.
+services:
+  - type: web
+    name: warmink
+    runtime: node
+    plan: free
+    region: frankfurt
+    # --include=dev: NODE_ENV=production діє і під час збірки, а Nest CLI / TypeScript / Sass — devDependencies
+    buildCommand: npm install --include=dev && npm run build
+    # Міграції TypeORM перед кожним стартом (вже застосовані пропускаються), потім сервер
+    startCommand: npm run start:render
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # postgres://user:password@host:5432/db — Render Postgres (Internal Database URL), Neon, Supabase...
+      # У production до DATABASE_URL підключаємось по SSL (rejectUnauthorized: false); вимкнути — DB_SSL=false.
+      - key: DATABASE_URL
+        sync: false
+      # Render згенерує випадковий секрет (≥ 32 символи)
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      # OAuth Client ID (Web application). Його ж вшиває у фронтенд збірка web/.
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      # PORT і RENDER_EXTERNAL_URL Render задає сам (останній — для keep-alive пінгу /api/health кожні 10 хв).
