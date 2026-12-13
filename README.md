@@ -34,7 +34,9 @@ npm run start:prod       # http://localhost:3001 — SPA, /api/*, /api/docs
    - start: `npm run start:render` — `typeorm migration:run`, потім `node dist/main`;
    - health check: `/api/health`; Node 22 (`engines` у `package.json`);
    - попросить `DATABASE_URL` і `GOOGLE_CLIENT_ID`; `JWT_SECRET` згенерує сам.
-3. **Google Sign-In.** Додай `https://<сервіс>.onrender.com` в *Authorized JavaScript origins* цього Client ID.
+3. **Google Sign-In.** У цьому Client ID додай `https://<сервіс>.onrender.com` в *Authorized JavaScript origins*
+   і `https://<сервіс>.onrender.com/api/auth/google/redirect` в *Authorized redirect URIs* — на телефонах і у
+   встановленому PWA вхід іде через redirect (popup там блокується). Локально — те саме для `http://localhost:3000`.
    Client ID вшивається у фронтенд під час збірки — після його зміни зроби новий деплой.
 4. **Магніт.** У `main/Config.h`: `API_BASE_URL "https://<сервіс>.onrender.com/api"`,
    `WEB_BASE_URL "https://<сервіс>.onrender.com"`, перепроший.

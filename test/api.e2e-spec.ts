@@ -1,6 +1,6 @@
 // HTTP-шар без БД: справжні контролери, ValidationPipe, маршрутизація і Swagger;
 // сервіси та guard'и підмінені.
-import { ValidationPipe } from '@nestjs/common';
+import { UnauthorizedException, ValidationPipe } from '@nestjs/common';
 import type { ExecutionContext, INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -54,6 +54,10 @@ describe('FridgeNote API (HTTP layer)', () => {
     createForUser: vi.fn(async () => NOTE),
     historyForUser: vi.fn(async () => [NOTE]),
   };
+  const auth = {
+    loginWithGoogle: vi.fn(),
+    loginWithGoogleRedirect: vi.fn(async () => ({ accessToken: 'jwt.token', nonce: 'n0nce' })),
+  };
   const withUser = { canActivate: (ctx: ExecutionContext) => ((ctx.switchToHttp().getRequest().user = USER), true) };
   const withDevice = { canActivate: (ctx: ExecutionContext) => ((ctx.switchToHttp().getRequest().device = DEVICE), true) };
 
@@ -61,7 +65,7 @@ describe('FridgeNote API (HTTP layer)', () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [AuthController, DevicesController, DeviceSyncController, UserNotesController],
       providers: [
-        { provide: AuthService, useValue: { loginWithGoogle: vi.fn() } },
+        { provide: AuthService, useValue: auth },
         { provide: DevicesService, useValue: devices },
         { provide: NotesService, useValue: notes },
       ],
@@ -78,6 +82,36 @@ describe('FridgeNote API (HTTP layer)', () => {
 
   afterAll(() => app.close());
   beforeEach(() => vi.clearAllMocks());
+
+  it('POST /api/auth/google/redirect turns the Google form into a 303 to /login#token', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/auth/google/redirect')
+      .type('form')
+      .set('Cookie', 'g_csrf_token=abc')
+      .send({ credential: 'google-id-token', g_csrf_token: 'abc', select_by: 'btn' })
+      .expect(303);
+    expect(res.headers.location).toBe('/login#token=jwt.token&nonce=n0nce');
+    expect(auth.loginWithGoogleRedirect).toHaveBeenCalledWith('google-id-token');
+  });
+
+  it('POST /api/auth/google/redirect reports errors on the login page, never as JSON', async () => {
+    const mismatch = await request(app.getHttpServer())
+      .post('/api/auth/google/redirect')
+      .type('form')
+      .set('Cookie', 'g_csrf_token=abc')
+      .send({ credential: 'google-id-token', g_csrf_token: 'other' })
+      .expect(303);
+    expect(mismatch.headers.location).toMatch(/^\/login#error=/);
+    expect(auth.loginWithGoogleRedirect).not.toHaveBeenCalled();
+
+    auth.loginWithGoogleRedirect.mockRejectedValueOnce(new UnauthorizedException('Invalid Google token'));
+    const rejected = await request(app.getHttpServer())
+      .post('/api/auth/google/redirect')
+      .type('form')
+      .send({ credential: 'bad' })
+      .expect(303);
+    expect(new URLSearchParams(rejected.headers.location.split('#')[1]).get('error')).toContain('Invalid Google token');
+  });
 
   it('POST /api/devices/register validates hardwareId', async () => {
     await request(app.getHttpServer()).post('/api/devices/register').send({}).expect(400);
@@ -191,6 +225,7 @@ describe('FridgeNote API (HTTP layer)', () => {
     const doc = SwaggerModule.createDocument(app, new DocumentBuilder().build());
     expect(Object.keys(doc.paths).sort()).toEqual([
       '/api/auth/google',
+      '/api/auth/google/redirect',
       '/api/auth/me',
       '/api/devices',
       '/api/devices/notes/latest',

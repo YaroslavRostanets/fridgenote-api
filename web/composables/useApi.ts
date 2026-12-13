@@ -70,11 +70,15 @@ export function useApi(mode?: AuthMode): FridgeApi {
   return createHttpApi()
 }
 
-/** true — бекенд відповідає (будь-яким HTTP-статусом), false — недоступний. */
-export async function probeBackend(): Promise<boolean> {
+/**
+ * true — бекенд відповідає (будь-яким HTTP-статусом), false — недоступний.
+ * Таймаут довгий: безкоштовний Render після сну прокидається до ~1 хв, і на телефоні
+ * з повільним інтернетом 3 с не вистачало — сторінка входу помилково писала «сервер недоступний».
+ */
+export async function probeBackend(timeoutMs = 75_000): Promise<boolean> {
   const config = useRuntimeConfig()
   try {
-    await $fetch.raw(`${config.public.apiBase}/auth/me`, { ignoreResponseError: true, timeout: 3000 })
+    await $fetch.raw(`${config.public.apiBase}/health`, { ignoreResponseError: true, timeout: timeoutMs })
     return true
   } catch {
     return false

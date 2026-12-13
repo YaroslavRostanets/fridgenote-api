@@ -13,6 +13,12 @@ declare global {
     auto_select?: boolean
     cancel_on_tap_outside?: boolean
     ux_mode?: 'popup' | 'redirect'
+    /** Для ux_mode: 'redirect' — куди Google надішле форму з credential (Authorized redirect URI). */
+    login_uri?: string
+    /** Потрапляє в ID token: SPA звіряє його після redirect-входу. */
+    nonce?: string
+    /** Safari/Firefox з ITP: Google показує свій UX замість One Tap. */
+    itp_support?: boolean
   }
 
   interface GoogleButtonConfiguration {

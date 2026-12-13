@@ -51,3 +51,16 @@ utils/
   demoBackend.ts       мок-API у localStorage
 middleware/auth.global.ts  редірект на /login і назад (зберігає ?code= з QR)
 ```
+
+## PWA
+
+- `public/manifest.webmanifest` (`display: standalone`, іконки 192/512 + maskable), `public/sw.js`
+  (оболонка офлайн; `/api/*` і не-GET не кешуються), реєстрація — `plugins/pwa.client.ts` (лише у збірці, не в `nuxt dev`).
+- Іконки: `node scripts/generate-icons.mjs` -> `public/icons/*`.
+- Після зміни логіки `sw.js` збільш `VERSION` у ньому, щоб старий кеш очистився.
+
+## Вхід через Google на телефоні
+
+На сенсорних екранах і в установленому PWA кнопка Google працює в redirect-режимі: Google надсилає форму на
+`/api/auth/google/redirect`, бекенд повертає на `/login#token=...`. Потрібно, щоб `<origin>/api/auth/google/redirect`
+був в *Authorized redirect URIs* OAuth Client ID. Помилки входу показуються прямо на екрані входу.

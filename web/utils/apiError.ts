@@ -25,7 +25,7 @@ export function nestErrorMessage(data: unknown, fallback: string): string {
 
 export function errorText(error: unknown): string {
   if (error instanceof ApiError) {
-    return error.isNetwork ? 'Сервер недоступний. Перевір, що fridgenote-api запущений.' : error.message
+    return error.isNetwork ? 'Немає зв\'язку із сервером. Перевір інтернет і спробуй ще раз.' : error.message
   }
   return error instanceof Error ? error.message : 'Щось пішло не так'
 }

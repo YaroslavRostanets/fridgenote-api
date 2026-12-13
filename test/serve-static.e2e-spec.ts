@@ -1,5 +1,5 @@
 // SPA-фолбек і виключення /api/* з тією самою конфігурацією, що й AppModule.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Controller, Get, Module } from '@nestjs/common';
@@ -24,6 +24,10 @@ describe('Frontend static + SPA fallback', () => {
   beforeAll(async () => {
     writeFileSync(join(dir, 'index.html'), '<html>SPA</html>');
     writeFileSync(join(dir, 'robots.txt'), 'User-agent: *');
+    writeFileSync(join(dir, 'manifest.webmanifest'), '{"name":"WarmInk"}');
+    writeFileSync(join(dir, 'sw.js'), 'self.addEventListener("fetch", () => {})');
+    mkdirSync(join(dir, 'icons'));
+    writeFileSync(join(dir, 'icons', 'icon-192.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
     // NestFactory, а не Test.createTestingModule: serve-static обирає loader за HTTP-адаптером,
     // якого в testing-модулі на момент compile() ще немає (тоді вибирається NoopLoader).
     @Module({ imports: [ServeStaticModule.forRoot(...buildServeStaticOptions(dir))], controllers: [PingController, HealthController] })
@@ -41,6 +45,21 @@ describe('Frontend static + SPA fallback', () => {
   it('serves files from the Nuxt build', async () => {
     const res = await request(app.getHttpServer()).get('/robots.txt').expect(200);
     expect(res.text).toContain('User-agent');
+  });
+
+  it('serves PWA files directly, not the SPA fallback', async () => {
+    const server = app.getHttpServer();
+    const manifest = await request(server).get('/manifest.webmanifest').expect(200);
+    expect(manifest.headers['content-type']).toMatch(/application\/manifest\+json/);
+    expect(manifest.headers['cache-control']).toBe('no-cache');
+
+    const sw = await request(server).get('/sw.js').expect(200);
+    expect(sw.headers['content-type']).toMatch(/javascript/);
+    expect(sw.headers['cache-control']).toBe('no-cache');
+    expect(sw.text).toContain('addEventListener');
+
+    const icon = await request(server).get('/icons/icon-192.png').expect(200);
+    expect(icon.headers['content-type']).toBe('image/png');
   });
 
   it('falls back to index.html for client routes like /pair?code=...', async () => {

@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { errorText } from '~/utils/apiError'
+import type { User } from '~/types/api'
+import { ApiError, errorText, nestErrorMessage } from '~/utils/apiError'
+import {
+  consumeRedirectLogin,
+  inAppBrowserName,
+  loginNonce,
+  prefersRedirectLogin,
+  rememberLoginRedirect,
+  takeLoginRedirect
+} from '~/utils/googleLogin'
 
 const GSI_SRC = 'https://accounts.google.com/gsi/client'
 
@@ -10,16 +19,29 @@ const auth = useAuth()
 const googleClientId = config.public.googleClientId as string
 const googleButton = ref<HTMLDivElement | null>(null)
 const backendUp = ref<boolean | null>(null) // null — ще перевіряємо
+const waking = ref(false) // перевірка триває довше кількох секунд: Render прокидається
 const busy = ref(false)
 const error = ref<string | null>(null)
+const inApp = ref<string | null>(null)
+const origin = ref('')
+const redirectMode = ref(false)
 
 const redirectTarget = computed(() => {
   const r = route.query.redirect
   return typeof r === 'string' && r.startsWith('/') && !r.startsWith('//') ? r : '/'
 })
 
-async function finishLogin() {
-  await navigateTo(redirectTarget.value, { replace: true })
+async function finishLogin(target = redirectTarget.value) {
+  await navigateTo(target, { replace: true })
+}
+
+/** Помилка входу з причиною — щоб на телефоні було видно, що сталося, без DevTools. */
+function loginError(e: unknown): string {
+  if (e instanceof ApiError && e.status === 401) {
+    return `Сервер не прийняв вхід Google (${e.message}). Перевір, що GOOGLE_CLIENT_ID на сервері й у збірці фронтенду однаковий.`
+  }
+  if (e instanceof ApiError && !e.isNetwork) return `Помилка сервера (HTTP ${e.status}): ${e.message}`
+  return errorText(e)
 }
 
 async function onGoogleCredential(response: GoogleCredentialResponse) {
@@ -30,7 +52,27 @@ async function onGoogleCredential(response: GoogleCredentialResponse) {
     auth.setSession(accessToken, user, 'api')
     await finishLogin()
   } catch (e) {
-    error.value = errorText(e)
+    error.value = loginError(e)
+  } finally {
+    busy.value = false
+  }
+}
+
+/** Повернення з redirect-входу: бекенд віддав /login#token=... — дотягуємо профіль. */
+async function completeRedirectLogin(token: string) {
+  busy.value = true
+  try {
+    const user = await $fetch<User>(`${config.public.apiBase}/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+      timeout: 75_000
+    }).catch((e: { response?: { status: number }; data?: unknown }) => {
+      const status = e.response?.status ?? 0
+      throw new ApiError(nestErrorMessage(e.data, status ? `HTTP ${status}` : 'Network error'), status)
+    })
+    auth.setSession(token, user, 'api')
+    await finishLogin(takeLoginRedirect() ?? redirectTarget.value)
+  } catch (e) {
+    error.value = loginError(e)
   } finally {
     busy.value = false
   }
@@ -57,35 +99,74 @@ function loadGsi(): Promise<void> {
     script.src = GSI_SRC
     script.async = true
     script.onload = () => resolve()
-    script.onerror = () => reject(new Error('Google Sign-In script failed to load'))
+    script.onerror = () =>
+      reject(new Error('Не вдалося завантажити Google Sign-In (accounts.google.com). Перевір інтернет або вимкни блокувальник реклами.'))
     document.head.appendChild(script)
   })
 }
 
-onMounted(async () => {
-  backendUp.value = await probeBackend()
-  if (!backendUp.value || !googleClientId) return
-  try {
-    await loadGsi()
-    window.google!.accounts.id.initialize({
-      client_id: googleClientId,
-      callback: onGoogleCredential,
-      cancel_on_tap_outside: true
+async function setupGoogleButton() {
+  await loadGsi()
+  redirectMode.value = prefersRedirectLogin()
+  window.google!.accounts.id.initialize({
+    client_id: googleClientId,
+    callback: onGoogleCredential,
+    nonce: loginNonce(),
+    cancel_on_tap_outside: true,
+    itp_support: true,
+    // Телефон / PWA: Google відкривається на всю вкладку і надсилає результат на бекенд,
+    // той повертає сюди /login#token=... (див. src/auth/google-redirect.ts)
+    ...(redirectMode.value
+      ? { ux_mode: 'redirect' as const, login_uri: `${window.location.origin}${config.public.apiBase}/auth/google/redirect` }
+      : { ux_mode: 'popup' as const })
+  })
+  if (redirectMode.value) rememberLoginRedirect(redirectTarget.value)
+  if (googleButton.value) {
+    window.google!.accounts.id.renderButton(googleButton.value, {
+      theme: 'outline',
+      size: 'large',
+      shape: 'pill',
+      text: 'continue_with',
+      width: Math.min(340, googleButton.value.clientWidth || 340),
+      locale: 'uk'
     })
-    if (googleButton.value) {
-      window.google!.accounts.id.renderButton(googleButton.value, {
-        theme: 'outline',
-        size: 'large',
-        shape: 'pill',
-        text: 'continue_with',
-        width: Math.min(340, googleButton.value.clientWidth || 340),
-        locale: 'uk'
-      })
-    }
+  }
+}
+
+onMounted(async () => {
+  origin.value = window.location.origin
+  inApp.value = inAppBrowserName()
+
+  const redirected = consumeRedirectLogin()
+  if (redirected && 'error' in redirected) error.value = redirected.error
+
+  const wakingTimer = setTimeout(() => (waking.value = true), 3000)
+  backendUp.value = await probeBackend()
+  clearTimeout(wakingTimer)
+  waking.value = false
+
+  if (redirected && 'token' in redirected) {
+    await completeRedirectLogin(redirected.token)
+    return
+  }
+  if (!backendUp.value || !googleClientId) return
+  await nextTick() // кнопка Google рендериться в div, що з'являється після backendUp
+  try {
+    await setupGoogleButton()
   } catch (e) {
     error.value = errorText(e)
   }
 })
+
+async function retryProbe() {
+  backendUp.value = null
+  error.value = null
+  backendUp.value = await probeBackend()
+  if (backendUp.value && googleClientId) {
+    await nextTick()
+    await setupGoogleButton().catch((e: unknown) => (error.value = errorText(e)))
+  }
+}
 </script>
 
 <template>
@@ -102,8 +183,15 @@ onMounted(async () => {
     </div>
 
     <div class="actions">
+      <div v-if="inApp" class="notice warn">
+        Ти у вбудованому браузері {{ inApp }} — Google не дозволяє входити звідси.
+        Відкрий цю сторінку в Chrome або Safari (меню <b>⋮</b> / «Поділитися» → «Відкрити в браузері»).
+      </div>
+
       <div v-if="backendUp === null" class="notice checking">
-        <span class="spinner" /> Перевіряємо з'єднання з сервером…
+        <span class="spinner" />
+        <span v-if="waking">Сервер прокидається після сну — це може зайняти до хвилини…</span>
+        <span v-else>Перевіряємо з'єднання з сервером…</span>
       </div>
 
       <template v-else-if="backendUp">
@@ -118,11 +206,24 @@ onMounted(async () => {
       </template>
 
       <div v-else class="notice">
-        Сервер <code>{{ config.public.apiBase }}</code> недоступний.
-        Можна спробувати все в демо-режимі — дані зберігаються лише в цьому браузері.
+        Сервер <code>{{ origin }}{{ config.public.apiBase }}</code> не відповідає.
+        Перевір інтернет і <button type="button" class="link" @click="retryProbe">спробуй ще раз</button>,
+        або спробуй усе в демо-режимі — дані зберігаються лише в цьому браузері.
       </div>
 
-      <div v-if="error" class="notice error">{{ error }}</div>
+      <div v-if="error" class="notice error" role="alert">
+        <p class="error-text">{{ error }}</p>
+        <details>
+          <summary>Що перевірити</summary>
+          <ul>
+            <li>У Google Cloud Console → Credentials → цей OAuth Client ID:
+              <i>Authorized JavaScript origins</i> містить <code>{{ origin }}</code>,
+              а <i>Authorized redirect URIs</i> — <code>{{ origin }}{{ config.public.apiBase }}/auth/google/redirect</code>.</li>
+            <li>Сторінка відкрита в Chrome / Safari, а не у вбудованому браузері месенджера.</li>
+            <li>Режим входу: {{ redirectMode ? 'перехід на сторінку Google (redirect)' : 'вікно Google (popup)' }}.</li>
+          </ul>
+        </details>
+      </div>
 
       <div class="divider"><span>або</span></div>
 
@@ -213,6 +314,21 @@ onMounted(async () => {
 }
 
 .fine { margin: 0; text-align: center; font-size: 12px; color: var(--muted); }
+
+.warn { background: var(--terracotta-wash); color: var(--terracotta-dark); }
+
+.error {
+  .error-text { margin: 0; white-space: pre-line; word-break: break-word; }
+  details { margin-top: 8px; font-size: 12px; color: var(--charcoal-soft); }
+  summary { cursor: pointer; font-weight: 600; }
+  ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+  code { word-break: break-all; }
+}
+
+.link {
+  padding: 0; border: 0; background: none; font: inherit; color: var(--terracotta-dark);
+  text-decoration: underline; cursor: pointer;
+}
 
 code { font-size: 12px; background: rgba(0, 0, 0, 0.04); padding: 1px 4px; border-radius: 4px; }
 </style>

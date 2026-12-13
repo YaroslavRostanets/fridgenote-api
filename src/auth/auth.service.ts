@@ -24,6 +24,17 @@ export class AuthService {
   }
 
   async loginWithGoogle(idToken: string): Promise<AuthResponseDto> {
+    const { auth } = await this.login(idToken);
+    return auth;
+  }
+
+  /** Для redirect-режиму: JWT + nonce з Google token (SPA звіряє його зі своїм). */
+  async loginWithGoogleRedirect(idToken: string): Promise<{ accessToken: string; nonce?: string }> {
+    const { auth, nonce } = await this.login(idToken);
+    return { accessToken: auth.accessToken, nonce };
+  }
+
+  private async login(idToken: string): Promise<{ auth: AuthResponseDto; nonce?: string }> {
     const payload = await this.verifyGoogleToken(idToken);
 
     const user = await this.users.upsertFromGoogle({
@@ -35,8 +46,8 @@ export class AuthService {
 
     const jwtPayload: JwtPayload = { sub: user.id, email: user.email };
     return {
-      accessToken: await this.jwt.signAsync(jwtPayload),
-      user: UserResponseDto.from(user),
+      auth: { accessToken: await this.jwt.signAsync(jwtPayload), user: UserResponseDto.from(user) },
+      nonce: payload.nonce,
     };
   }
 
