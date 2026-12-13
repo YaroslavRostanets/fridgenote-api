@@ -33,7 +33,8 @@ function createHttpApi(): FridgeApi {
       const fetchError = error as FetchError
       const status = fetchError.response?.status ?? 0
       if (status === 401 && path !== '/auth/google') {
-        auth.logout()
+        const reason = nestErrorMessage(fetchError.data, 'Unauthorized')
+        auth.logout(`Сервер відхилив сесію: 401 на ${path} (${reason}). Увійди ще раз.`)
         await router.push({ path: '/login', query: { redirect: router.currentRoute.value.fullPath } })
       }
       throw new ApiError(nestErrorMessage(fetchError.data, status ? `HTTP ${status}` : 'Network error'), status)

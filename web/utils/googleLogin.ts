@@ -1,8 +1,13 @@
 // Допоміжне для входу через Google: вибір popup/redirect, nonce і розбір відповіді
 // бекенду після redirect-входу (/login#token=...&nonce=... або /login#error=...).
+//
+// Усе зберігається в localStorage, а не в sessionStorage: на телефоні перехід через
+// accounts.google.com інколи відкриває повернення в новій вкладці / Custom Tab, де
+// sessionStorage порожній, і nonce "губився".
 
 const NONCE_KEY = 'warmink.loginNonce'
 const REDIRECT_KEY = 'warmink.loginRedirect'
+const NONCE_TTL_MS = 30 * 60 * 1000
 
 /**
  * Redirect замість popup: на телефонах popup Google часто блокується або відкривається
@@ -36,49 +41,72 @@ function randomNonce(): string {
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
 }
 
-/** Nonce поточної спроби входу (той самий, доки вхід не завершився). */
-export function loginNonce(): string {
-  let nonce = sessionStorage.getItem(NONCE_KEY)
-  if (!nonce) {
-    nonce = randomNonce()
-    sessionStorage.setItem(NONCE_KEY, nonce)
+function readStoredNonce(): { value: string; createdAt: number } | null {
+  try {
+    const stored = JSON.parse(localStorage.getItem(NONCE_KEY) ?? 'null')
+    return stored && typeof stored.value === 'string' && typeof stored.createdAt === 'number' ? stored : null
+  } catch {
+    return null
   }
-  return nonce
+}
+
+/** Nonce поточної спроби входу: той самий 30 хв, щоб кілька відкритих сторінок входу не перебивали одна одну. */
+export function loginNonce(): string {
+  const stored = readStoredNonce()
+  if (stored && Date.now() - stored.createdAt < NONCE_TTL_MS) return stored.value
+  const value = randomNonce()
+  localStorage.setItem(NONCE_KEY, JSON.stringify({ value, createdAt: Date.now() }))
+  return value
 }
 
 /** Куди повернутись після redirect-входу (Google повертає на /login без query). */
 export function rememberLoginRedirect(target: string): void {
-  sessionStorage.setItem(REDIRECT_KEY, target)
+  localStorage.setItem(REDIRECT_KEY, target)
 }
 
 export function takeLoginRedirect(): string | null {
-  const target = sessionStorage.getItem(REDIRECT_KEY)
-  sessionStorage.removeItem(REDIRECT_KEY)
+  const target = localStorage.getItem(REDIRECT_KEY)
+  localStorage.removeItem(REDIRECT_KEY)
   return target && target.startsWith('/') && !target.startsWith('//') ? target : null
 }
 
-export type RedirectLoginResult = { token: string } | { error: string } | null
+/** Сирі дані з #hash після повернення від бекенду. */
+export interface GoogleReturn {
+  token: string | null
+  nonce: string | null
+  error: string | null
+}
 
-/**
- * Читає й одразу прибирає з адреси #token/#error від бекенду.
- * Токен приймається лише з тим nonce, який згенерувала ця вкладка: так чужий
- * (підкинутий) вхід не підмінить сесію.
- */
-export function consumeRedirectLogin(): RedirectLoginResult {
-  const hash = window.location.hash.slice(1)
-  if (!hash) return null
-  const params = new URLSearchParams(hash)
+/** Розбирає #token=...&nonce=... / #error=... ; null — у хеші немає даних входу. */
+export function parseGoogleReturn(hash: string): GoogleReturn | null {
+  const params = new URLSearchParams(hash.replace(/^#/, ''))
   const token = params.get('token')
   const error = params.get('error')
-  if (!token && !error) return null
+  if (token === null && error === null) return null
+  return { token, nonce: params.get('nonce'), error }
+}
 
-  history.replaceState(history.state, '', window.location.pathname + window.location.search)
-
-  if (error) return { error }
-  const expected = sessionStorage.getItem(NONCE_KEY)
-  sessionStorage.removeItem(NONCE_KEY)
-  if (!expected || params.get('nonce') !== expected) {
-    return { error: 'Вхід не підтверджено: сесія входу застаріла або відкрита в іншій вкладці. Натисни «Продовжити з Google» ще раз.' }
+/**
+ * Перевіряє повернення: токен приймається лише з nonce, який згенерував цей браузер,
+ * — так підкинутий чужий вхід не підмінить сесію. Будь-яка невдача — з конкретною причиною.
+ */
+export function verifyGoogleReturn(ret: GoogleReturn): { token: string } | { error: string } {
+  if (ret.error) return { error: `Вхід не вдався на сервері: ${ret.error}` }
+  if (!ret.token || ret.token.split('.').length !== 3) {
+    return { error: 'Сервер повернув некоректний токен входу (очікувався JWT). Спробуй ще раз.' }
   }
-  return { token: token! }
+  const stored = readStoredNonce()
+  localStorage.removeItem(NONCE_KEY)
+  if (!ret.nonce) {
+    return { error: 'Не збігся nonce: Google не повернув nonce у токені. Онови сторінку входу й спробуй ще раз.' }
+  }
+  if (!stored) {
+    return {
+      error: 'Не збігся nonce: у цьому браузері немає збереженого nonce (вхід почато в іншому браузері або дані сайту очищено). Спробуй ще раз.'
+    }
+  }
+  if (stored.value !== ret.nonce) {
+    return { error: 'Не збігся nonce: відповідь Google належить іншій спробі входу. Натисни «Продовжити з Google» ще раз.' }
+  }
+  return { token: ret.token }
 }

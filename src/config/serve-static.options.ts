@@ -32,7 +32,14 @@ export function buildServeStaticOptions(rootPath: string): ServeStaticModuleOpti
     {
       rootPath,
       exclude: ['/api', '/api/{*path}'],
-      serveStaticOptions: { setHeaders: staticCacheHeaders },
+      serveStaticOptions: {
+        setHeaders: staticCacheHeaders,
+        // nuxt generate кладе login/index.html, pair/index.html...: без цього express.static
+        // відповідав на /login редіректом 301 на /login/, і Nuxt-маршрут /login/ не проходив
+        // перевірку middleware — токен у #hash після входу Google губився. Тепер такі шляхи
+        // отримують index.html (SPA-фолбек) без редіректу.
+        redirect: false,
+      },
     },
   ];
 }

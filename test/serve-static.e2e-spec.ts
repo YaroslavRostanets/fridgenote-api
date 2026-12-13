@@ -27,6 +27,8 @@ describe('Frontend static + SPA fallback', () => {
     writeFileSync(join(dir, 'manifest.webmanifest'), '{"name":"WarmInk"}');
     writeFileSync(join(dir, 'sw.js'), 'self.addEventListener("fetch", () => {})');
     mkdirSync(join(dir, 'icons'));
+    mkdirSync(join(dir, 'login'));
+    writeFileSync(join(dir, 'login', 'index.html'), '<html>SPA</html>');
     writeFileSync(join(dir, 'icons', 'icon-192.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
     // NestFactory, а не Test.createTestingModule: serve-static обирає loader за HTTP-адаптером,
     // якого в testing-модулі на момент compile() ще немає (тоді вибирається NoopLoader).
@@ -60,6 +62,12 @@ describe('Frontend static + SPA fallback', () => {
 
     const icon = await request(server).get('/icons/icon-192.png').expect(200);
     expect(icon.headers['content-type']).toBe('image/png');
+  });
+
+  it('serves prerendered route folders like /login without a 301 to /login/', async () => {
+    const res = await request(app.getHttpServer()).get('/login').expect(200);
+    expect(res.headers.location).toBeUndefined();
+    expect(res.text).toBe('<html>SPA</html>');
   });
 
   it('falls back to index.html for client routes like /pair?code=...', async () => {

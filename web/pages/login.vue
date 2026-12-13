@@ -2,12 +2,13 @@
 import type { User } from '~/types/api'
 import { ApiError, errorText, nestErrorMessage } from '~/utils/apiError'
 import {
-  consumeRedirectLogin,
+  type GoogleReturn,
   inAppBrowserName,
   loginNonce,
   prefersRedirectLogin,
   rememberLoginRedirect,
-  takeLoginRedirect
+  takeLoginRedirect,
+  verifyGoogleReturn
 } from '~/utils/googleLogin'
 
 const GSI_SRC = 'https://accounts.google.com/gsi/client'
@@ -25,6 +26,9 @@ const error = ref<string | null>(null)
 const inApp = ref<string | null>(null)
 const origin = ref('')
 const redirectMode = ref(false)
+const finishing = ref(false) // обробляємо повернення з Google
+// Дані з /login#token=... забрав плагін 00.google-return ще до роутера
+const googleReturn = useState<GoogleReturn | null>('googleReturn', () => null)
 
 const redirectTarget = computed(() => {
   const r = route.query.redirect
@@ -58,9 +62,10 @@ async function onGoogleCredential(response: GoogleCredentialResponse) {
   }
 }
 
-/** Повернення з redirect-входу: бекенд віддав /login#token=... — дотягуємо профіль. */
+/** Повернення з redirect-входу: бекенд віддав /login#token=... — перевіряємо токен через /auth/me. */
 async function completeRedirectLogin(token: string) {
   busy.value = true
+  finishing.value = true
   try {
     const user = await $fetch<User>(`${config.public.apiBase}/auth/me`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -72,9 +77,13 @@ async function completeRedirectLogin(token: string) {
     auth.setSession(token, user, 'api')
     await finishLogin(takeLoginRedirect() ?? redirectTarget.value)
   } catch (e) {
-    error.value = loginError(e)
+    const status = e instanceof ApiError ? e.status : 0
+    error.value = status
+      ? `Помилка перевірки токена: ${status} (${(e as ApiError).message}). Токен від /api/auth/google/redirect не прийняв /api/auth/me — перевір, що JWT_SECRET не змінювався між запитами (кілька інстансів?).`
+      : `Помилка перевірки токена: ${errorText(e)}`
   } finally {
     busy.value = false
+    finishing.value = false
   }
 }
 
@@ -137,8 +146,17 @@ onMounted(async () => {
   origin.value = window.location.origin
   inApp.value = inAppBrowserName()
 
-  const redirected = consumeRedirectLogin()
+  // Причина, з якої сервер завершив попередню сесію (401)
+  if (auth.notice.value) {
+    error.value = auth.notice.value
+    auth.notice.value = null
+  }
+
+  const pending = googleReturn.value
+  googleReturn.value = null
+  const redirected = pending ? verifyGoogleReturn(pending) : null
   if (redirected && 'error' in redirected) error.value = redirected.error
+  if (redirected && 'token' in redirected) finishing.value = true
 
   const wakingTimer = setTimeout(() => (waking.value = true), 3000)
   backendUp.value = await probeBackend()
@@ -147,7 +165,8 @@ onMounted(async () => {
 
   if (redirected && 'token' in redirected) {
     await completeRedirectLogin(redirected.token)
-    return
+    if (auth.isAuthenticated.value) return
+    // не вийшло — помилка вже на екрані, показуємо кнопку Google для повторної спроби
   }
   if (!backendUp.value || !googleClientId) return
   await nextTick() // кнопка Google рендериться в div, що з'являється після backendUp
@@ -188,7 +207,11 @@ async function retryProbe() {
         Відкрий цю сторінку в Chrome або Safari (меню <b>⋮</b> / «Поділитися» → «Відкрити в браузері»).
       </div>
 
-      <div v-if="backendUp === null" class="notice checking">
+      <div v-if="finishing" class="notice checking">
+        <span class="spinner" /> Завершуємо вхід через Google…
+      </div>
+
+      <div v-else-if="backendUp === null" class="notice checking">
         <span class="spinner" />
         <span v-if="waking">Сервер прокидається після сну — це може зайняти до хвилини…</span>
         <span v-else>Перевіряємо з'єднання з сервером…</span>

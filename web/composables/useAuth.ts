@@ -29,10 +29,14 @@ export function useAuth() {
   // ssr: false — localStorage доступний одразу
   const state = useState<AuthState>('auth', readStorage)
 
+  // Чому сесію завершено (напр. 401 від API) — показує сторінка входу замість тихого повернення
+  const notice = useState<string | null>('authNotice', () => null)
+
   const isAuthenticated = computed(() => Boolean(state.value.token && state.value.user))
   const isDemo = computed(() => state.value.mode === 'demo')
 
   function setSession(token: string, user: User, mode: AuthMode) {
+    notice.value = null
     state.value = { token, user, mode }
     localStorage.setItem(TOKEN_KEY, token)
     localStorage.setItem(USER_KEY, JSON.stringify(user))
@@ -44,7 +48,9 @@ export function useAuth() {
     localStorage.setItem(USER_KEY, JSON.stringify(user))
   }
 
-  function logout() {
+  /** reason — пояснення для сторінки входу (сесію завершив сервер, а не людина). */
+  function logout(reason?: string) {
+    notice.value = reason ?? null
     const wasDemo = state.value.mode === 'demo'
     state.value = { token: null, user: null, mode: 'api' }
     localStorage.removeItem(TOKEN_KEY)
@@ -60,6 +66,7 @@ export function useAuth() {
     mode: computed(() => state.value.mode),
     isAuthenticated,
     isDemo,
+    notice,
     setSession,
     setUser,
     logout
