@@ -2,7 +2,10 @@
 import type { CityOption, DeviceLocation } from '~/types/api'
 import { errorText } from '~/utils/apiError'
 
-/** Вибір міста погоди: пошук через GET /api/weather/cities, результат — назва + координати + часовий пояс. */
+/**
+ * Вибір міста погоди: «Визначити моє місто» (геолокація браузера + його часовий пояс)
+ * або пошук через GET /api/weather/cities. Результат — назва + координати + часовий пояс.
+ */
 const model = defineModel<DeviceLocation>({ required: true })
 
 const api = useApi()
@@ -59,6 +62,57 @@ function choose(city: CityOption) {
   query.value = ''
 }
 
+// ---- Геолокація ----
+const MY_PLACE = 'Моє місце'
+const locating = ref(false)
+const geoSupported = ref(true)
+
+function geoErrorText(e: GeolocationPositionError | Error): string {
+  if (!window.isSecureContext) return 'Геолокація працює лише на https:// — вибери місто пошуком.'
+  if ('code' in e) {
+    if (e.code === e.PERMISSION_DENIED) {
+      return 'Доступ до місцезнаходження заборонено. Дозволь його для цього сайту в налаштуваннях браузера або вибери місто пошуком.'
+    }
+    if (e.code === e.POSITION_UNAVAILABLE) return 'Телефон не зміг визначити місцезнаходження. Увімкни геолокацію або вибери місто пошуком.'
+    if (e.code === e.TIMEOUT) return 'Місцезнаходження не визначилось вчасно. Спробуй ще раз або вибери місто пошуком.'
+  }
+  return `Не вдалося визначити місто: ${e.message}`
+}
+
+/** Часовий пояс браузера (IANA), якщо він схожий на справжній, інакше — поточний з моделі. */
+function browserTimezone(): string {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+  return tz && tz.includes('/') ? tz : model.value.timezone
+}
+
+function locate() {
+  if (!navigator.geolocation) {
+    error.value = 'Браузер не підтримує геолокацію — вибери місто пошуком.'
+    return
+  }
+  locating.value = true
+  error.value = null
+  navigator.geolocation.getCurrentPosition(
+    (position) => {
+      locating.value = false
+      query.value = ''
+      // Для погоди досить ~100 м; назву міста за координатами Open-Meteo не дає — підпис «Моє місце»
+      model.value = {
+        city: MY_PLACE,
+        latitude: Math.round(position.coords.latitude * 10_000) / 10_000,
+        longitude: Math.round(position.coords.longitude * 10_000) / 10_000,
+        timezone: browserTimezone()
+      }
+    },
+    (e) => {
+      locating.value = false
+      error.value = geoErrorText(e)
+    },
+    { enableHighAccuracy: false, timeout: 15_000, maximumAge: 10 * 60_000 }
+  )
+}
+
+onMounted(() => (geoSupported.value = 'geolocation' in navigator))
 onUnmounted(() => clearTimeout(debounce))
 </script>
 
@@ -72,6 +126,14 @@ onUnmounted(() => clearTimeout(debounce))
       <span class="coords">{{ model.latitude.toFixed(2) }}, {{ model.longitude.toFixed(2) }}</span>
     </div>
 
+    <button v-if="geoSupported" type="button" class="btn-secondary locate" :disabled="locating" @click="locate">
+      <span v-if="locating" class="spinner small" />
+      <svg v-else width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="4" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+      </svg>
+      {{ locating ? 'Визначаємо…' : 'Визначити моє місто' }}
+    </button>
+
     <div class="search">
       <input
         v-model="query"
@@ -79,7 +141,7 @@ onUnmounted(() => clearTimeout(debounce))
         type="search"
         maxlength="80"
         autocomplete="off"
-        placeholder="Інше місто: почни вводити назву"
+        placeholder="Або знайди місто: почни вводити назву"
         aria-label="Пошук міста"
       >
       <span v-if="searching" class="spinner small" />
@@ -113,6 +175,13 @@ onUnmounted(() => clearTimeout(debounce))
   svg { color: var(--terracotta-dark); flex-shrink: 0; }
   .city { font-weight: 800; font-size: 15px; }
   .coords { margin-left: auto; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+}
+
+.locate {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
 }
 
 .search {

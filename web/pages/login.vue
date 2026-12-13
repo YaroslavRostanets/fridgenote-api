@@ -2,12 +2,14 @@
 import type { User } from '~/types/api'
 import { ApiError, errorText, nestErrorMessage } from '~/utils/apiError'
 import {
+  clearLoginRedirect,
   type GoogleReturn,
   inAppBrowserName,
+  isSafeRedirect,
   loginNonce,
+  peekLoginRedirect,
   prefersRedirectLogin,
   rememberLoginRedirect,
-  takeLoginRedirect,
   verifyGoogleReturn
 } from '~/utils/googleLogin'
 
@@ -30,12 +32,15 @@ const finishing = ref(false) // обробляємо повернення з Goo
 // Дані з /login#token=... забрав плагін 00.google-return ще до роутера
 const googleReturn = useState<GoogleReturn | null>('googleReturn', () => null)
 
+// Куди після входу: ?redirect=..., інакше збережене middleware (напр. /pair?code=WI-... з QR)
 const redirectTarget = computed(() => {
   const r = route.query.redirect
-  return typeof r === 'string' && r.startsWith('/') && !r.startsWith('//') ? r : '/'
+  return isSafeRedirect(r) ? r : peekLoginRedirect() ?? '/'
 })
 
-async function finishLogin(target = redirectTarget.value) {
+async function finishLogin() {
+  const target = redirectTarget.value
+  clearLoginRedirect()
   await navigateTo(target, { replace: true })
 }
 
@@ -75,7 +80,7 @@ async function completeRedirectLogin(token: string) {
       throw new ApiError(nestErrorMessage(e.data, status ? `HTTP ${status}` : 'Network error'), status)
     })
     auth.setSession(token, user, 'api')
-    await finishLogin(takeLoginRedirect() ?? redirectTarget.value)
+    await finishLogin()
   } catch (e) {
     const status = e instanceof ApiError ? e.status : 0
     error.value = status
@@ -129,7 +134,7 @@ async function setupGoogleButton() {
       ? { ux_mode: 'redirect' as const, login_uri: `${window.location.origin}${config.public.apiBase}/auth/google/redirect` }
       : { ux_mode: 'popup' as const })
   })
-  if (redirectMode.value) rememberLoginRedirect(redirectTarget.value)
+  rememberLoginRedirect(redirectTarget.value) // на випадок, якщо query загубиться дорогою через Google
   if (googleButton.value) {
     window.google!.accounts.id.renderButton(googleButton.value, {
       theme: 'outline',

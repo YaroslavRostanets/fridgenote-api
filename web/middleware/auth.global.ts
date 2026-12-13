@@ -1,12 +1,8 @@
-import type { GoogleReturn } from '~/utils/googleLogin'
+import { clearLoginRedirect, isSafeRedirect, peekLoginRedirect, rememberLoginRedirect, type GoogleReturn } from '~/utils/googleLogin'
 
 /** '/login/' і '/login' — та сама сторінка (статика може віддати будь-який варіант). */
 function normalizePath(path: string): string {
   return path.length > 1 ? path.replace(/\/+$/, '') : path
-}
-
-function safeRedirect(value: unknown): string {
-  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') ? value : '/'
 }
 
 // Усі сторінки, крім /login, — лише після входу. Після входу повертаємо туди,
@@ -22,12 +18,18 @@ export default defineNuxtRouteMiddleware((to) => {
   }
 
   if (path === '/login') {
-    if (isAuthenticated.value) return navigateTo(safeRedirect(to.query.redirect), { replace: true })
+    if (isAuthenticated.value) {
+      const target = isSafeRedirect(to.query.redirect) ? to.query.redirect : peekLoginRedirect() ?? '/'
+      clearLoginRedirect()
+      return navigateTo(target, { replace: true })
+    }
     return
   }
 
   if (!isAuthenticated.value) {
     const target = to.fullPath !== '/' ? normalizePath(to.path) + to.fullPath.slice(to.path.length) : '/'
+    // Напр. /pair?code=WI-... з QR: запам'ятовуємо й у localStorage — query губиться при вході через Google redirect
+    rememberLoginRedirect(target)
     return navigateTo({ path: '/login', query: target !== '/' ? { redirect: target } : {} })
   }
 })

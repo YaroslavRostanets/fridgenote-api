@@ -59,15 +59,34 @@ export function loginNonce(): string {
   return value
 }
 
-/** Куди повернутись після redirect-входу (Google повертає на /login без query). */
-export function rememberLoginRedirect(target: string): void {
-  localStorage.setItem(REDIRECT_KEY, target)
+const REDIRECT_TTL_MS = 30 * 60 * 1000
+
+export function isSafeRedirect(target: unknown): target is string {
+  return typeof target === 'string' && target.startsWith('/') && !target.startsWith('//') && !target.startsWith('/login')
 }
 
-export function takeLoginRedirect(): string | null {
-  const target = localStorage.getItem(REDIRECT_KEY)
+/**
+ * Куди повернути людину після входу (напр. /pair?code=WI-... з QR магніта).
+ * localStorage, бо redirect-вхід Google повертає на /login без query, а на телефоні
+ * інколи в іншій вкладці. Діє 30 хв — старий шлях не «вистрілить» за кілька днів.
+ */
+export function rememberLoginRedirect(target: string): void {
+  if (!isSafeRedirect(target) || target === '/') return
+  localStorage.setItem(REDIRECT_KEY, JSON.stringify({ target, savedAt: Date.now() }))
+}
+
+export function peekLoginRedirect(): string | null {
+  try {
+    const stored = JSON.parse(localStorage.getItem(REDIRECT_KEY) ?? 'null')
+    if (stored && isSafeRedirect(stored.target) && Date.now() - stored.savedAt < REDIRECT_TTL_MS) return stored.target
+  } catch {
+    // старий формат або зіпсоване значення — ігноруємо
+  }
+  return null
+}
+
+export function clearLoginRedirect(): void {
   localStorage.removeItem(REDIRECT_KEY)
-  return target && target.startsWith('/') && !target.startsWith('//') ? target : null
 }
 
 /** Сирі дані з #hash після повернення від бекенду. */
