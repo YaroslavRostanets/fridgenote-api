@@ -11,7 +11,7 @@ import {
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import type { User } from '../users/user.entity.js';
-import { CreateNoteDto, NoteHistoryItemDto, NoteMetaDto, NotesHistoryQueryDto } from './dto/notes.dto.js';
+import { CreateNoteDto, NoteMetaDto, NotesHistoryPageDto, NotesHistoryQueryDto } from './dto/notes.dto.js';
 import { NotesService } from './notes.service.js';
 
 @ApiTags('notes')
@@ -35,15 +35,14 @@ export class UserNotesController {
   }
 
   @Get(':id/notes')
-  @ApiOperation({ summary: 'Історія нотаток пристрою (нові спочатку) з бітмапами для прев’ю' })
-  @ApiOkResponse({ type: NoteHistoryItemDto, isArray: true })
+  @ApiOperation({ summary: 'Історія нотаток пристрою по сторінках (нові спочатку): бітмапи для прев’ю, автор, останній синк' })
+  @ApiOkResponse({ type: NotesHistoryPageDto })
   @ApiNotFoundResponse({ description: 'Пристрій не існує або не доданий у твій акаунт' })
   async history(
     @CurrentUser() user: User,
     @Param('id', new ParseUUIDPipe({ version: '4' })) deviceId: string,
     @Query() query: NotesHistoryQueryDto,
-  ): Promise<NoteHistoryItemDto[]> {
-    const notes = await this.notes.historyForUser(user, deviceId, query.limit);
-    return notes.map((n) => NoteHistoryItemDto.from(n));
+  ): Promise<NotesHistoryPageDto> {
+    return NotesHistoryPageDto.from(await this.notes.historyForUser(user, deviceId, query.page, query.limit));
   }
 }

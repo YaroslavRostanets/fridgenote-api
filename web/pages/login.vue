@@ -14,12 +14,16 @@ import {
 } from '~/utils/googleLogin'
 
 const GSI_SRC = 'https://accounts.google.com/gsi/client'
+// GIS малює кнопку лише до 40 px заввишки (size: 'large') — збільшуємо її масштабом до 56 px,
+// щоб на телефоні було зручно натискати. Ширину рахуємо так, щоб після масштабу кнопка займала весь блок.
+const GOOGLE_BTN_SCALE = 1.4
 
 const config = useRuntimeConfig()
 const route = useRoute()
 const auth = useAuth()
 
 const googleClientId = config.public.googleClientId as string
+const googleSlot = ref<HTMLDivElement | null>(null)
 const googleButton = ref<HTMLDivElement | null>(null)
 const backendUp = ref<boolean | null>(null) // null — ще перевіряємо
 const waking = ref(false) // перевірка триває довше кількох секунд: Render прокидається
@@ -57,8 +61,8 @@ async function onGoogleCredential(response: GoogleCredentialResponse) {
   busy.value = true
   error.value = null
   try {
-    const { accessToken, user } = await useApi('api').loginWithGoogle(response.credential)
-    auth.setSession(accessToken, user, 'api')
+    const { accessToken, user } = await useApi().loginWithGoogle(response.credential)
+    auth.setSession(accessToken, user)
     await finishLogin()
   } catch (e) {
     error.value = loginError(e)
@@ -79,7 +83,7 @@ async function completeRedirectLogin(token: string) {
       const status = e.response?.status ?? 0
       throw new ApiError(nestErrorMessage(e.data, status ? `HTTP ${status}` : 'Network error'), status)
     })
-    auth.setSession(token, user, 'api')
+    auth.setSession(token, user)
     await finishLogin()
   } catch (e) {
     const status = e instanceof ApiError ? e.status : 0
@@ -89,20 +93,6 @@ async function completeRedirectLogin(token: string) {
   } finally {
     busy.value = false
     finishing.value = false
-  }
-}
-
-async function enterDemo() {
-  busy.value = true
-  error.value = null
-  try {
-    const { accessToken, user } = await useApi('demo').loginWithGoogle('demo')
-    auth.setSession(accessToken, user, 'demo')
-    await finishLogin()
-  } catch (e) {
-    error.value = errorText(e)
-  } finally {
-    busy.value = false
   }
 }
 
@@ -136,12 +126,14 @@ async function setupGoogleButton() {
   })
   rememberLoginRedirect(redirectTarget.value) // на випадок, якщо query загубиться дорогою через Google
   if (googleButton.value) {
+    const slotWidth = googleSlot.value?.clientWidth || 340
     window.google!.accounts.id.renderButton(googleButton.value, {
       theme: 'outline',
       size: 'large',
       shape: 'pill',
       text: 'continue_with',
-      width: Math.min(340, googleButton.value.clientWidth || 340),
+      // GIS приймає 200–400 px
+      width: Math.round(Math.max(200, Math.min(400, slotWidth / GOOGLE_BTN_SCALE))),
       locale: 'uk'
     })
   }
@@ -223,7 +215,7 @@ async function retryProbe() {
       </div>
 
       <template v-else-if="backendUp">
-        <div v-if="googleClientId" class="google-slot">
+        <div v-if="googleClientId" ref="googleSlot" class="google-slot" :style="{ '--gis-scale': GOOGLE_BTN_SCALE }">
           <div ref="googleButton" class="google-btn" />
           <div v-if="busy" class="google-busy"><span class="spinner" /></div>
         </div>
@@ -235,8 +227,7 @@ async function retryProbe() {
 
       <div v-else class="notice">
         Сервер <code>{{ origin }}{{ config.public.apiBase }}</code> не відповідає.
-        Перевір інтернет і <button type="button" class="link" @click="retryProbe">спробуй ще раз</button>,
-        або спробуй усе в демо-режимі — дані зберігаються лише в цьому браузері.
+        Перевір інтернет і <button type="button" class="link" @click="retryProbe">спробуй ще раз</button>.
       </div>
 
       <div v-if="error" class="notice error" role="alert">
@@ -253,16 +244,6 @@ async function retryProbe() {
         </details>
       </div>
 
-      <div class="divider"><span>або</span></div>
-
-      <button
-        :class="backendUp === false ? 'btn-primary' : 'btn-secondary'"
-        :disabled="busy"
-        @click="enterDemo"
-      >
-        Увійти в демо-режимі
-      </button>
-      <p class="fine">Демо: 2 тестові магніти, телеметрія й історія записок без бекенду.</p>
     </div>
   </div>
 </template>
@@ -319,29 +300,27 @@ async function retryProbe() {
 
 .checking { display: flex; align-items: center; gap: 10px; color: var(--muted); }
 
+// Кнопка Google на всю ширину блоку, 56 px заввишки (40 px × --gis-scale)
 .google-slot {
   position: relative;
-  display: flex;
-  justify-content: center;
-  min-height: 44px;
-  .google-btn { width: 100%; display: flex; justify-content: center; }
+  width: 100%;
+  height: calc(40px * var(--gis-scale));
+  border-radius: 100px;
+  // Поки GIS не намалював кнопку — силует того ж розміру, щоб блок не стрибав
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line), 0 10px 22px -14px rgba(60, 45, 25, 0.45);
+  .google-btn {
+    display: flex;
+    justify-content: center;
+    transform: scale(var(--gis-scale));
+    transform-origin: center top;
+  }
   .google-busy {
     position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-    background: rgba(253, 251, 247, 0.8); color: var(--terracotta-dark); border-radius: 100px;
+    background: rgba(253, 251, 247, 0.85); color: var(--terracotta-dark); border-radius: 100px;
+    .spinner { width: 22px; height: 22px; }
   }
 }
-
-.divider {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-  &::before, &::after { content: ''; flex: 1; height: 1px; background: var(--line); }
-}
-
-.fine { margin: 0; text-align: center; font-size: 12px; color: var(--muted); }
 
 .warn { background: var(--terracotta-wash); color: var(--terracotta-dark); }
 

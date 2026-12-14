@@ -9,6 +9,14 @@ import { WeatherService } from '../weather/weather.service.js';
 import type { CreateNoteDto, SyncDto, SyncResponseDto } from './dto/notes.dto.js';
 import { Note } from './note.entity.js';
 
+export interface NotesHistoryPage {
+  items: Note[];
+  total: number;
+  page: number;
+  limit: number;
+  deviceLastSeenAt: Date | null;
+}
+
 /** Скільки нотаток перемикає кнопка на магніті. */
 export const RECENT_NOTES_LIMIT = 3;
 
@@ -93,16 +101,24 @@ export class NotesService {
     }
 
     return this.notes.save(
-      this.notes.create({ deviceId, blackB64: dto.black_b64, redB64: dto.red_b64 }),
+      this.notes.create({ deviceId, authorId: user.id, blackB64: dto.black_b64, redB64: dto.red_b64 }),
     );
   }
 
-  /** Останні нотатки пристрою для історії в застосунку (будь-хто з доступом до пристрою). */
-  async historyForUser(user: User, deviceId: string, limit: number): Promise<Note[]> {
-    if (!(await this.devicesService.hasAccess(user, deviceId))) {
-      throw new NotFoundException('Device not found');
-    }
-    return this.notes.find({ where: { deviceId }, order: NEWEST_FIRST, take: limit });
+  /**
+   * Сторінка історії нотаток пристрою (нові спочатку) з автором і часом останнього синку магніта.
+   * Доступ — будь-хто, хто додав пристрій (device_users); інакше 404.
+   */
+  async historyForUser(user: User, deviceId: string, page: number, limit: number): Promise<NotesHistoryPage> {
+    const device = await this.devicesService.getForUser(user, deviceId);
+    const [items, total] = await this.notes.findAndCount({
+      where: { deviceId },
+      relations: { author: true },
+      order: NEWEST_FIRST,
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+    return { items, total, page, limit, deviceLastSeenAt: device.lastSeenAt };
   }
 
   private async markViewed(note: Note): Promise<Note> {

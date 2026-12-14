@@ -5,7 +5,6 @@ import { isValidPairingCode, normalizePairingCode } from '~/utils/pairingCode'
 
 const route = useRoute()
 const api = useApi()
-const auth = useAuth()
 
 /** Частина коду після "WI-", у вигляді XXXX-XXXX-XXXX */
 const codeBody = ref('')
@@ -86,7 +85,6 @@ onMounted(() => {
       </p>
 
       <div v-if="fromQr" class="notice success">Код підхоплено з QR. Залишилось натиснути «Прив'язати».</div>
-      <div v-if="auth.isDemo.value" class="notice">Демо-режим: підійде будь-який код правильного формату.</div>
 
       <label class="field">
         <span class="field-label">Код прив'язки</span>

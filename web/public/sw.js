@@ -3,7 +3,7 @@
 // - навігація: спершу мережа (свіжий index.html після деплою), без мережі — кешований '/';
 // - /_nuxt/* (хешовані бандли): кеш, потім мережа;
 // - решта статики (іконки, маніфест): stale-while-revalidate.
-const VERSION = 'warmink-v1'
+const VERSION = 'warmink-v2'
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png']
 
 self.addEventListener('install', (event) => {

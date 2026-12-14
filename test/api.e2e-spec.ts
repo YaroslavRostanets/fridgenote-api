@@ -52,7 +52,9 @@ describe('FridgeNote API (HTTP layer)', () => {
     takeById: vi.fn(async () => NOTE),
     recent: vi.fn(async () => [NOTE]),
     createForUser: vi.fn(async () => NOTE),
-    historyForUser: vi.fn(async () => [NOTE]),
+    historyForUser: vi.fn(async (_u: unknown, _d: string, page: number, limit: number) => ({
+      items: [{ ...NOTE, author: USER }], total: 12, page, limit, deviceLastSeenAt: DEVICE.lastSeenAt,
+    })),
   };
   const auth = {
     loginWithGoogle: vi.fn(),
@@ -204,13 +206,25 @@ describe('FridgeNote API (HTTP layer)', () => {
     await request(app.getHttpServer()).post(url).send({ black_b64: b64(15000) }).expect(400);
   });
 
-  it('GET /api/devices/:id/notes returns history with bitmaps and a bounded limit', async () => {
-    const res = await request(app.getHttpServer()).get(`/api/devices/${DEVICE.id}/notes?limit=5`).expect(200);
-    expect(notes.historyForUser).toHaveBeenCalledWith(USER, DEVICE.id, 5);
-    expect(res.body[0]).toMatchObject({ id: NOTE.id, isViewed: false, black_b64: 'b', red_b64: 'r' });
+  it('GET /api/devices/:id/notes returns a page of history with author and bounded paging', async () => {
+    const res = await request(app.getHttpServer()).get(`/api/devices/${DEVICE.id}/notes?page=2&limit=5`).expect(200);
+    expect(notes.historyForUser).toHaveBeenCalledWith(USER, DEVICE.id, 2, 5);
+    expect(res.body).toMatchObject({ total: 12, page: 2, limit: 5, totalPages: 3, hasMore: true });
+    expect(res.body.deviceLastSeenAt).toEqual(expect.any(String));
+    expect(res.body.items[0]).toEqual({
+      id: NOTE.id,
+      createdAt: expect.any(String),
+      isViewed: false,
+      author: { id: USER.id, name: 'A', email: 'a@b.c' },
+      black_b64: 'b',
+      red_b64: 'r',
+    });
+    const last = await request(app.getHttpServer()).get(`/api/devices/${DEVICE.id}/notes?page=3&limit=5`).expect(200);
+    expect(last.body.hasMore).toBe(false);
     await request(app.getHttpServer()).get(`/api/devices/${DEVICE.id}/notes`).expect(200);
-    expect(notes.historyForUser).toHaveBeenLastCalledWith(USER, DEVICE.id, 10);
+    expect(notes.historyForUser).toHaveBeenLastCalledWith(USER, DEVICE.id, 1, 10);
     await request(app.getHttpServer()).get(`/api/devices/${DEVICE.id}/notes?limit=100`).expect(400);
+    await request(app.getHttpServer()).get(`/api/devices/${DEVICE.id}/notes?page=0`).expect(400);
     // маршрути пристрою не перехоплюються
     await request(app.getHttpServer()).get('/api/devices/notes/latest').expect(200);
     expect(notes.takeLatest).toHaveBeenCalled();

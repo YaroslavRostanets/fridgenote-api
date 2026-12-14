@@ -1,9 +1,6 @@
 import type { FetchError } from 'ofetch'
-import type { AuthMode, AuthResponse, CityOption, Device, FridgeApi, NoteBitmaps, NoteHistoryItem, NoteMeta, User } from '~/types/api'
+import type { AuthResponse, CityOption, Device, FridgeApi, NoteBitmaps, NoteMeta, NotesPage, User } from '~/types/api'
 import { ApiError, nestErrorMessage } from '~/utils/apiError'
-import { createDemoApi } from '~/utils/demoBackend'
-
-let demoApi: FridgeApi | null = null
 
 /** Клієнт fridgenote-api: Bearer-токен з localStorage, помилки -> ApiError, 401 -> вихід. */
 function createHttpApi(): FridgeApi {
@@ -53,21 +50,13 @@ function createHttpApi(): FridgeApi {
     removeDevice: id => request<void>(`/devices/${id}`, { method: 'DELETE' }),
     sendNote: (deviceId, bitmaps: NoteBitmaps) =>
       request<NoteMeta>(`/devices/${deviceId}/notes`, { method: 'POST', body: bitmaps }),
-    listNotes: (deviceId, limit = 10) =>
-      request<NoteHistoryItem[]>(`/devices/${deviceId}/notes`, { query: { limit } })
+    listNotes: (deviceId, page = 1, limit = 10) =>
+      request<NotesPage>(`/devices/${deviceId}/notes`, { query: { page, limit } })
   }
 }
 
-/**
- * Єдина точка доступу до даних. У демо-режимі ті самі методи працюють
- * на мокових даних у localStorage (utils/demoBackend.ts).
- */
-export function useApi(mode?: AuthMode): FridgeApi {
-  const auth = useAuth()
-  if ((mode ?? auth.mode.value) === 'demo') {
-    demoApi ??= createDemoApi()
-    return demoApi
-  }
+/** Єдина точка доступу до даних fridgenote-api. */
+export function useApi(): FridgeApi {
   return createHttpApi()
 }
 

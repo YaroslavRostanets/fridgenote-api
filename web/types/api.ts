@@ -76,11 +76,29 @@ export interface NoteMeta {
   isViewed: boolean
 }
 
-export type NoteHistoryItem = NoteMeta & NoteBitmaps
+export interface NoteAuthor {
+  id: string
+  name: string
+  email: string
+}
 
-export type AuthMode = 'api' | 'demo'
+export interface NoteHistoryItem extends NoteMeta, NoteBitmaps {
+  /** null — стара нотатка без автора або акаунт видалено */
+  author: NoteAuthor | null
+}
 
-/** Однаковий інтерфейс для справжнього API і демо-режиму. */
+/** GET /api/devices/:id/notes?page=&limit= */
+export interface NotesPage {
+  items: NoteHistoryItem[]
+  total: number
+  page: number
+  limit: number
+  totalPages: number
+  hasMore: boolean
+  /** Останній синк магніта: чи встиг він забрати записку */
+  deviceLastSeenAt: string | null
+}
+
 export interface FridgeApi {
   loginWithGoogle(idToken: string): Promise<AuthResponse>
   me(): Promise<User>
@@ -90,7 +108,8 @@ export interface FridgeApi {
   pairDevice(pairingCode: string, settings?: DeviceSettings): Promise<Device>
   updateDevice(id: string, settings: DeviceSettings): Promise<Device>
   searchCities(query: string): Promise<CityOption[]>
+  /** Відв'язує магніт лише від свого акаунту */
   removeDevice(id: string): Promise<void>
   sendNote(deviceId: string, bitmaps: NoteBitmaps): Promise<NoteMeta>
-  listNotes(deviceId: string, limit?: number): Promise<NoteHistoryItem[]>
+  listNotes(deviceId: string, page?: number, limit?: number): Promise<NotesPage>
 }

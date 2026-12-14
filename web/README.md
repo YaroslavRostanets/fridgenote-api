@@ -13,9 +13,6 @@ npm run dev               # http://localhost:3000; /api проксується �
 
 API викликається за відносним шляхом `/api` — у продакшні SPA і API на одному домені.
 
-Без бекенду: на сторінці входу натисни **«Увійти в демо-режимі»** — 2 тестові магніти,
-телеметрія та історія записок живуть у `localStorage` (`utils/demoBackend.ts`).
-
 ## Продакшн-збірка
 
 ```bash
@@ -36,19 +33,18 @@ npm run build
 
 ```
 pages/
-  login.vue            Google Sign-In (POST /auth/google) + демо-вхід
-  index.vue            мої магніти: статус, батарея, BME280
+  login.vue            Google Sign-In (POST /auth/google, кнопка 56 px на всю ширину)
+  index.vue            мої магніти: статус, батарея, BME280, «Відв'язати магніт» з підтвердженням
   pair.vue             прив'язка за кодом з QR (?code=WI-XXXX-XXXX-XXXX)
-  devices/[id].vue     студія магніту: прев'ю, редактор, відправка, історія
-components/            EinkPreview (Konva 400x300), NoteSheet, NotesHistoryModal, DeviceHeader, EnvWidget …
+  devices/[id].vue     студія магніту: вкладки «Нова записка» (прев'ю, редактор, відправка) / «Історія» (?tab=history)
+components/            EinkPreview (Konva 400x300), NoteSheet, NotesHistory (сторінки + «Показати ще»), ConfirmDialog, DeviceCard(+Skeleton), DeviceHeader, EnvWidget …
 composables/
-  useApi.ts            типізований клієнт (Bearer з localStorage) / демо-реалізація
-  useAuth.ts           сесія та режим api | demo
+  useApi.ts            типізований клієнт (Bearer з localStorage)
+  useAuth.ts           сесія (JWT + профіль)
   useDitheredImage.ts  живий дизеринг фото
 utils/
   einkDither.ts        поріг / Floyd–Steinberg / Atkinson, палітра Ч/Б або Ч/Б+червоний
   einkExporter.ts      растр -> 2 канали по 15000 байт (1 bpp, MSB first) -> Base64 і назад
-  demoBackend.ts       мок-API у localStorage
 middleware/auth.global.ts  редірект на /login і назад (зберігає ?code= з QR)
 ```
 

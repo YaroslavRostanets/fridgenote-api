@@ -9,11 +9,14 @@ const auth = useAuth()
 const devices = ref<Device[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
+// Відв'язані в цій сесії: фонове оновлення, що стартувало до DELETE, не поверне картку
+const unlinkedIds = new Set<string>()
 
 async function load() {
   error.value = null
   try {
-    devices.value = await api.listDevices()
+    const list = await api.listDevices()
+    devices.value = list.filter(d => !unlinkedIds.has(d.id))
   } catch (e) {
     error.value = errorText(e)
   } finally {
@@ -26,12 +29,52 @@ async function logout() {
   await navigateTo('/login', { replace: true })
 }
 
+// ---------------------------------------------------------------- відв'язка
+const unlinkTarget = ref<Device | null>(null)
+const unlinking = ref(false)
+const unlinkError = ref<string | null>(null)
+const toast = ref<string | null>(null)
+let toastTimer: ReturnType<typeof setTimeout> | undefined
+
+function askUnlink(device: Device) {
+  unlinkError.value = null
+  unlinkTarget.value = device
+}
+
+function cancelUnlink() {
+  unlinkTarget.value = null
+}
+
+async function confirmUnlink() {
+  const device = unlinkTarget.value
+  if (!device || unlinking.value) return
+  unlinking.value = true
+  unlinkError.value = null
+  try {
+    // DELETE /devices/:id прибирає лише рядок device_users поточного користувача
+    await api.removeDevice(device.id)
+    unlinkedIds.add(device.id)
+    devices.value = devices.value.filter(d => d.id !== device.id)
+    unlinkTarget.value = null
+    toast.value = `«${device.name}» відв'язано від твого акаунту`
+    clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => (toast.value = null), 3500)
+  } catch (e) {
+    unlinkError.value = errorText(e)
+  } finally {
+    unlinking.value = false
+  }
+}
+
 let timer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
   load()
   timer = setInterval(load, 60_000) // статус online / телеметрія оновлюються самі
 })
-onUnmounted(() => clearInterval(timer))
+onUnmounted(() => {
+  clearInterval(timer)
+  clearTimeout(toastTimer)
+})
 </script>
 
 <template>
@@ -43,10 +86,7 @@ onUnmounted(() => clearInterval(timer))
           <template v-else>{{ initials(auth.user.value?.name ?? '') }}</template>
         </span>
         <div class="who">
-          <div class="name">
-            {{ auth.user.value?.name }}
-            <span v-if="auth.isDemo.value" class="demo-badge">Демо</span>
-          </div>
+          <div class="name">{{ auth.user.value?.name }}</div>
           <div class="email">{{ auth.user.value?.email }}</div>
         </div>
       </div>
@@ -60,11 +100,11 @@ onUnmounted(() => clearInterval(timer))
     <main class="page-pad content">
       <h1>Мої магніти</h1>
 
-      <div v-if="loading" class="list">
-        <div v-for="i in 2" :key="i" class="skeleton" style="height: 108px" />
+      <div v-if="loading" class="list" aria-busy="true" aria-label="Завантажуємо магніти">
+        <DeviceCardSkeleton v-for="i in 2" :key="i" />
       </div>
 
-      <div v-else-if="error" class="notice error">
+      <div v-else-if="error && devices.length === 0" class="notice error">
         {{ error }}
         <button class="retry" @click="load">Спробувати ще раз</button>
       </div>
@@ -74,15 +114,33 @@ onUnmounted(() => clearInterval(timer))
         <p>Відскануй QR-код на екрані магніту (довге натискання кнопки) або введи код вручну.</p>
       </div>
 
-      <div v-else class="list">
-        <DeviceCard v-for="device in devices" :key="device.id" :device="device" />
-      </div>
+      <TransitionGroup v-else name="card" tag="div" class="list">
+        <DeviceCard v-for="device in devices" :key="device.id" :device="device" @unlink="askUnlink(device)" />
+      </TransitionGroup>
 
       <NuxtLink to="/pair" class="btn-primary add">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
         Додати магніт
       </NuxtLink>
     </main>
+
+    <ConfirmDialog
+      :open="unlinkTarget !== null"
+      title="Відв'язати магніт?"
+      :message="unlinkTarget
+        ? `«${unlinkTarget.name}» зникне з твого акаунту. В інших людей, які його додали, магніт залишиться, а записки на ньому не видаляться. Повернути його можна знову за кодом з QR.`
+        : ''"
+      confirm-label="Відв'язати"
+      danger
+      :busy="unlinking"
+      :error="unlinkError"
+      @confirm="confirmUnlink"
+      @cancel="cancelUnlink"
+    />
+
+    <Transition name="fade">
+      <div v-if="toast" class="toast notice success" role="status">{{ toast }}</div>
+    </Transition>
   </div>
 </template>
 
@@ -100,7 +158,7 @@ onUnmounted(() => clearInterval(timer))
   gap: 10px;
   min-width: 0;
   .who { min-width: 0; }
-  .name { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+  .name { font-size: 14px; font-weight: 700; }
   .email { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 
@@ -113,7 +171,7 @@ onUnmounted(() => clearInterval(timer))
   h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; margin: 8px 0 4px; }
 }
 
-.list { display: flex; flex-direction: column; gap: 12px; }
+.list { position: relative; display: flex; flex-direction: column; gap: 12px; }
 
 .empty {
   text-align: center;
@@ -140,4 +198,9 @@ onUnmounted(() => clearInterval(timer))
 }
 
 .add { margin-top: 4px; }
+
+// Відв'язана картка зникає, решта плавно підтягується
+.card-move, .card-leave-active { transition: transform .25s ease, opacity .2s ease; }
+.card-leave-active { position: absolute; left: 0; right: 0; }
+.card-leave-to { opacity: 0; transform: translateX(-24px); }
 </style>

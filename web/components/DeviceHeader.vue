@@ -3,7 +3,7 @@ import type { Device } from '~/types/api'
 import { timeAgo } from '~/utils/format'
 
 const props = defineProps<{ device: Device }>()
-const emit = defineEmits<{ remove: []; settings: [] }>()
+const emit = defineEmits<{ settings: [] }>()
 
 const copied = ref(false)
 
@@ -44,7 +44,6 @@ async function copyCode() {
     <p v-if="!device.isOnline" class="offline-note">
       Магніт давно не виходив на зв'язок — нотатка з'явиться, щойно він синхронізується.
     </p>
-    <button class="remove" @click="emit('remove')">Прибрати з мого акаунту</button>
   </div>
 </template>
 
@@ -111,19 +110,5 @@ async function copyCode() {
   }
 
   .offline-note { margin: 8px 0 0; font-size: 12px; color: var(--terracotta-dark); }
-
-  // Непомітне посилання внизу шапки
-  .remove {
-    display: inline-block;
-    margin-top: 8px;
-    border: none;
-    background: none;
-    padding: 0;
-    font-size: 11.5px;
-    font-weight: 600;
-    color: var(--muted);
-    text-decoration: underline;
-    cursor: pointer;
-  }
 }
 </style>

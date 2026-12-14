@@ -4,6 +4,7 @@ import { IsInt, IsNumber, IsOptional, IsUUID, Max, Min } from 'class-validator';
 import { BITMAP_CHANNEL_B64_LENGTH, IsBitmapChannel } from '../bitmap.js';
 import { WeatherDto } from '../../weather/dto/weather.dto.js';
 import type { Note } from '../note.entity.js';
+import type { NotesHistoryPage } from '../notes.service.js';
 
 // ----------------------------- Синк ESP32 -----------------------------
 
@@ -67,26 +68,63 @@ export class NoteMetaDto {
 }
 
 export class NotesHistoryQueryDto {
+  @ApiPropertyOptional({ default: 1, minimum: 1, description: 'Номер сторінки, з 1' })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100_000)
+  page: number = 1;
+
   @ApiPropertyOptional({ default: 10, minimum: 1, maximum: 30 })
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(30)
   limit: number = 10;
 }
 
-/** Нотатка в історії користувача: метадані + бітмапи (для прев'ю і повторної відправки). */
+export class NoteAuthorDto {
+  @ApiProperty({ format: 'uuid' }) id: string;
+  @ApiProperty() name: string;
+  @ApiProperty() email: string;
+}
+
+/** Нотатка в історії користувача: метадані + автор + бітмапи (для прев'ю і повторної відправки). */
 export class NoteHistoryItemDto {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty() createdAt: Date;
-  @ApiProperty() isViewed: boolean;
+  @ApiProperty({ description: 'Магніт уже завантажив нотатку (показав на E-Ink)' }) isViewed: boolean;
+  @ApiProperty({ type: NoteAuthorDto, nullable: true, description: 'null — нотатка без автора (стара або акаунт видалено)' })
+  author: NoteAuthorDto | null;
   @ApiProperty() black_b64: string;
   @ApiProperty() red_b64: string;
 
   static from(note: Note): NoteHistoryItemDto {
+    const author = note.author ?? null;
     return {
       id: note.id,
       createdAt: note.createdAt,
       isViewed: note.isViewed,
+      author: author ? { id: author.id, name: author.name, email: author.email } : null,
       black_b64: note.blackB64,
       red_b64: note.redB64,
+    };
+  }
+}
+
+export class NotesHistoryPageDto {
+  @ApiProperty({ type: NoteHistoryItemDto, isArray: true }) items: NoteHistoryItemDto[];
+  @ApiProperty({ description: 'Усього нотаток пристрою' }) total: number;
+  @ApiProperty() page: number;
+  @ApiProperty() limit: number;
+  @ApiProperty({ description: 'Щонайменше 1' }) totalPages: number;
+  @ApiProperty({ description: 'Є наступна сторінка' }) hasMore: boolean;
+  @ApiProperty({ type: Date, nullable: true, description: 'Останній синк магніта (lastSeenAt)' })
+  deviceLastSeenAt: Date | null;
+
+  static from(page: NotesHistoryPage): NotesHistoryPageDto {
+    return {
+      items: page.items.map((n) => NoteHistoryItemDto.from(n)),
+      total: page.total,
+      page: page.page,
+      limit: page.limit,
+      totalPages: Math.max(1, Math.ceil(page.total / page.limit)),
+      hasMore: page.page * page.limit < page.total,
+      deviceLastSeenAt: page.deviceLastSeenAt,
     };
   }
 }

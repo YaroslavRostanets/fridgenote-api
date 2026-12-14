@@ -1,6 +1,7 @@
 import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
 import type { Relation } from 'typeorm';
 import { Device } from '../devices/device.entity.js';
+import { User } from '../users/user.entity.js';
 
 @Entity('notes')
 @Index('IDX_notes_device_id_created_at', ['deviceId', 'createdAt'])
@@ -14,6 +15,14 @@ export class Note {
   @ManyToOne(() => Device, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'device_id', foreignKeyConstraintName: 'FK_notes_device_id' })
   device: Relation<Device>;
+
+  /** Хто надіслав; null — нотатки до міграції NoteAuthor або акаунт видалено. */
+  @Column({ name: 'author_id', type: 'uuid', nullable: true })
+  authorId: string | null;
+
+  @ManyToOne(() => User, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'author_id', foreignKeyConstraintName: 'FK_notes_author_id' })
+  author?: Relation<User> | null;
 
   /** Чорний канал: 15000 байт (400x300, 1 bpp, MSB first) у Base64. */
   @Column({ name: 'black_b64', type: 'text' })

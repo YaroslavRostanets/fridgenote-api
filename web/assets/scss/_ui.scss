@@ -161,19 +161,6 @@
   &.success { background: #E7F3EA; border-color: #C9E3D0; color: #2F6E44; }
 }
 
-.demo-badge {
-  display: inline-flex;
-  align-items: center;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-  color: var(--terracotta-dark);
-  background: var(--terracotta-wash);
-  border-radius: 6px;
-  padding: 3px 6px;
-}
-
 .spinner {
   width: 18px;
   height: 18px;
@@ -186,11 +173,25 @@
 
 @keyframes spin { to { transform: rotate(360deg); } }
 
+// Скелетони: shimmer-смуга, що повторює геометрію справжніх карток
 .skeleton {
   background: linear-gradient(90deg, var(--sand) 0%, #FAF6EE 50%, var(--sand) 100%);
   background-size: 200% 100%;
   animation: shimmer 1.2s ease-in-out infinite;
   border-radius: 18px;
+  &.line { height: 12px; border-radius: 6px; }
+  &.pill { height: 22px; border-radius: 100px; }
+}
+
+// Рамка-«картка» скелетона: той самий фон і рамка, що й у справжньої картки
+.skeleton-card {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation-duration: 2.4s; }
 }
 
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }

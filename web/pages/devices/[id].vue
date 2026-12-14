@@ -2,6 +2,7 @@
 import type { Device } from '~/types/api'
 import type { CanvasElement, DrawConfig, EditorTab, ImageConfig, LineElement, TextElement } from '~/types/editor'
 import EinkPreview from '~/components/EinkPreview.vue'
+import NotesHistory from '~/components/NotesHistory.vue'
 import { errorText } from '~/utils/apiError'
 import { bytesToBase64, canvasToChannels } from '~/utils/einkExporter'
 
@@ -20,6 +21,29 @@ async function loadDevice() {
   } catch (e) {
     if (!device.value) loadError.value = errorText(e)
   }
+}
+
+// ---------------------------------------------------------------- вкладки: нова записка / історія
+type View = 'compose' | 'history'
+const view = ref<View>(route.query.tab === 'history' ? 'history' : 'compose')
+// Історія монтується при першому відкритті й далі лише ховається (зберігає завантажені сторінки)
+const historyMounted = ref(view.value === 'history')
+const history = ref<InstanceType<typeof NotesHistory> | null>(null)
+const notesTotal = ref<number | null>(null)
+
+function setView(next: View) {
+  view.value = next
+  if (next === 'history') historyMounted.value = true
+  // ?tab=history — щоб «Назад» і перезавантаження лишали на тій самій вкладці
+  navigateTo({ query: next === 'history' ? { tab: 'history' } : {} }, { replace: true })
+}
+
+/** Після відправки: вкладка історії зі свіжою першою сторінкою — нова записка зверху. */
+async function showHistoryFromTop() {
+  const wasMounted = historyMounted.value
+  setView('history')
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+  if (wasMounted) await history.value?.reload() // інакше перша сторінка завантажиться при монтуванні
 }
 
 // ---------------------------------------------------------------- редактор
@@ -81,6 +105,7 @@ async function send() {
       return
     }
     await api.sendNote(device.value.id, { black_b64: bytesToBase64(black), red_b64: bytesToBase64(red) })
+    void showHistoryFromTop()
     showToast(
       'success',
       device.value.isOnline
@@ -94,20 +119,8 @@ async function send() {
   }
 }
 
-// ---------------------------------------------------------------- історія / видалення
-const historyOpen = ref(false)
+// ---------------------------------------------------------------- налаштування
 const settingsOpen = ref(false)
-
-async function removeDevice() {
-  if (!device.value) return
-  if (!confirm(`Прибрати «${device.value.name}» з твого акаунту? В інших людей магніт залишиться.`)) return
-  try {
-    await api.removeDevice(device.value.id)
-    await navigateTo('/', { replace: true })
-  } catch (e) {
-    showToast('error', errorText(e))
-  }
-}
 
 function onSettingsSaved(updated: Device) {
   device.value = updated
@@ -117,7 +130,10 @@ function onSettingsSaved(updated: Device) {
 let timer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
   loadDevice()
-  timer = setInterval(loadDevice, 60_000)
+  timer = setInterval(() => {
+    loadDevice()
+    if (view.value === 'history') history.value?.refresh() // статуси «очікує синку» → «на екрані»
+  }, 60_000)
 })
 onUnmounted(() => {
   clearInterval(timer)
@@ -135,11 +151,6 @@ onUnmounted(() => {
       <h1 class="title">{{ device?.name ?? '…' }}</h1>
       <div class="nav-right">
         <BatteryIndicator v-if="device" :level="device.batteryLevel" />
-        <button class="icon-btn" aria-label="Історія повідомлень" title="Історія повідомлень" :disabled="!device" @click="historyOpen = true">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8" /><path d="M3 3v5h5M12 7v5l4 2" />
-          </svg>
-        </button>
       </div>
     </header>
 
@@ -149,16 +160,57 @@ onUnmounted(() => {
     </div>
 
     <template v-else-if="device">
-      <DeviceHeader :device="device" @remove="removeDevice" @settings="settingsOpen = true" />
+      <DeviceHeader :device="device" @settings="settingsOpen = true" />
       <EnvWidget :device="device" />
     </template>
 
-    <div v-else class="page-pad loading">
-      <div class="skeleton" style="height: 22px; width: 60%" />
-      <div class="skeleton" style="height: 62px" />
+    <!-- Скелетон шапки статусу: рядок статусу, код, погода, блок BME280 -->
+    <div v-else class="header-skeleton" aria-busy="true" aria-label="Завантажуємо магніт">
+      <div class="page-pad rows">
+        <div class="row">
+          <div class="skeleton pill" style="width: 70px" />
+          <div class="skeleton line" style="width: 150px" />
+        </div>
+        <div class="row">
+          <div class="skeleton line" style="width: 110px" />
+          <div class="skeleton pill" style="width: 150px" />
+        </div>
+        <div class="skeleton line" style="width: 45%" />
+      </div>
+      <div class="env skeleton-card">
+        <div v-for="i in 3" :key="i" class="env-item">
+          <div class="skeleton icon" />
+          <div class="lines">
+            <div class="skeleton line" style="width: 46px; height: 14px" />
+            <div class="skeleton line" style="width: 58px; height: 9px" />
+          </div>
+        </div>
+      </div>
     </div>
 
-    <template v-if="!loadError">
+    <div v-if="!loadError" class="page-pad">
+      <div class="view-tabs" role="tablist" aria-label="Розділи магніта">
+        <button role="tab" :aria-selected="view === 'compose'" :class="{ active: view === 'compose' }" @click="setView('compose')">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 013 3L7 19l-4 1 1-4z" /></svg>
+          Нова записка
+        </button>
+        <button role="tab" :aria-selected="view === 'history'" :class="{ active: view === 'history' }" @click="setView('history')">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8" /><path d="M3 3v5h5M12 7v5l4 2" /></svg>
+          Історія<span v-if="notesTotal" class="count">{{ notesTotal }}</span>
+        </button>
+      </div>
+    </div>
+
+    <NotesHistory
+      v-if="!loadError && historyMounted"
+      v-show="view === 'history'"
+      ref="history"
+      :device-id="deviceId"
+      @total="n => (notesTotal = n)"
+    />
+
+    <!-- v-show, а не v-if: Konva-сцена й незбережена записка живуть, поки дивишся історію -->
+    <div v-if="!loadError" v-show="view === 'compose'" class="compose">
       <EinkPreview
         ref="preview"
         :elements="elements"
@@ -185,15 +237,7 @@ onUnmounted(() => {
         @select="id => (selectedId = id)"
         @send="send"
       />
-    </template>
-
-    <NotesHistoryModal
-      v-if="device"
-      :open="historyOpen"
-      :device-id="device.id"
-      :device-name="device.name"
-      @close="historyOpen = false"
-    />
+    </div>
 
     <DeviceSettingsModal
       v-if="device"
@@ -232,6 +276,60 @@ onUnmounted(() => {
   .icon-btn:disabled { opacity: .5; }
 }
 
-.loading { display: flex; flex-direction: column; gap: 10px; }
+.compose { display: flex; flex-direction: column; flex: 1; }
+
+.view-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin-top: 14px;
+  background: var(--sand);
+  border-radius: 14px;
+
+  button {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    border: none;
+    border-radius: 11px;
+    background: transparent;
+    font-family: var(--font-main);
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--muted);
+    cursor: pointer;
+    transition: .15s;
+    &.active { background: var(--paper); color: var(--charcoal); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08); }
+  }
+
+  .count {
+    min-width: 20px;
+    padding: 1px 6px;
+    border-radius: 100px;
+    font-size: 11px;
+    background: var(--terracotta-wash);
+    color: var(--terracotta-dark);
+  }
+}
+
+.header-skeleton {
+  padding-top: 2px;
+  .rows { display: flex; flex-direction: column; gap: 12px; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .env {
+    margin: 10px 20px 0;
+    border-radius: 16px;
+    padding: 12px 10px;
+    display: flex;
+    gap: 6px;
+  }
+  .env-item { flex: 1; display: flex; align-items: center; gap: 8px; padding: 2px 6px; }
+  .icon { width: 32px; height: 32px; border-radius: 10px; flex-shrink: 0; }
+  .lines { display: flex; flex-direction: column; gap: 6px; }
+}
+
 .back { margin-top: 12px; }
 </style>
