@@ -70,10 +70,17 @@ export interface NoteBitmaps {
   red_b64: string
 }
 
+/** pending — чекає синку; delivered — на магніті, не прочитано; read — прогорнуто кнопкою магніта */
+export type NoteStatus = 'pending' | 'delivered' | 'read'
+
 export interface NoteMeta {
   id: string
   createdAt: string
+  /** Магніт уже завантажив записку */
   isViewed: boolean
+  status: NoteStatus
+  deliveredAt: string | null
+  readAt: string | null
 }
 
 export interface NoteAuthor {

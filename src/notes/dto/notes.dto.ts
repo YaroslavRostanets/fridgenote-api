@@ -1,9 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsInt, IsNumber, IsOptional, IsUUID, Max, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsInt, IsNumber, IsOptional, IsUUID, Max, Min } from 'class-validator';
 import { BITMAP_CHANNEL_B64_LENGTH, IsBitmapChannel } from '../bitmap.js';
 import { WeatherDto } from '../../weather/dto/weather.dto.js';
-import type { Note } from '../note.entity.js';
+import { NOTE_STATUSES } from '../note.entity.js';
+import type { Note, NoteStatus } from '../note.entity.js';
 import type { NotesHistoryPage } from '../notes.service.js';
 
 // ----------------------------- Синк ESP32 -----------------------------
@@ -24,25 +25,51 @@ export class SyncDto {
   @ApiPropertyOptional({ example: 87, description: '%' })
   @IsOptional() @IsInt() @Min(0) @Max(100)
   batteryLevel?: number;
+}
 
-  @ApiPropertyOptional({ format: 'uuid', nullable: true, description: 'id останньої нотатки, яку має пристрій' })
-  @IsOptional() @IsUUID()
-  lastKnownNoteId?: string | null;
+/** Нотатка з бітмапами для рендеру на E-Ink. */
+export class NoteBitmapDto {
+  @ApiProperty({ format: 'uuid' }) id: string;
+  @ApiProperty() black_b64: string;
+  @ApiProperty() red_b64: string;
+  @ApiProperty() createdAt: Date;
+
+  static from(note: Note): NoteBitmapDto {
+    return { id: note.id, black_b64: note.blackB64, red_b64: note.redB64, createdAt: note.createdAt };
+  }
 }
 
 export class SyncResponseDto {
   @ApiProperty({ description: 'Хоча б один акаунт додав пристрій' }) isPaired: boolean;
   @ApiProperty({ example: 'WI-7KQ9-M2XD-4FJT', description: 'Поточний код для QR (міг змінитися після reset-pairing)' })
   pairingCode: string;
-  @ApiProperty({ type: String, format: 'uuid', nullable: true }) latestNoteId: string | null;
-  @ApiProperty({ description: 'latestNoteId відрізняється від lastKnownNoteId' }) hasNewNote: boolean;
-  @ApiProperty({ description: 'Кількість нотаток з isViewed = false' }) unreadCount: number;
+  @ApiProperty({ description: 'Усього непрочитаних (може бути більше, ніж у unreadMessages)' }) unreadCount: number;
   @ApiProperty({
     type: WeatherDto,
     nullable: true,
     description: 'Погода для міста пристрою (кеш бекенду до 30 хв); null — Open-Meteo недоступний',
   })
   weather: WeatherDto | null;
+  @ApiProperty({
+    type: NoteBitmapDto,
+    isArray: true,
+    description: 'Непрочитані нотатки, найстаріші спочатку, до 10; порожній масив, якщо пристрій не прив’язаний',
+  })
+  unreadMessages: NoteBitmapDto[];
+}
+
+/** Скільки id приймає одне підтвердження (черга магніта — до 10, решта — запас після офлайну). */
+export const MAX_READ_IDS = 100;
+
+export class MarkReadDto {
+  @ApiProperty({ type: String, format: 'uuid', isArray: true, maxItems: MAX_READ_IDS })
+  @IsArray() @ArrayNotEmpty() @ArrayMaxSize(MAX_READ_IDS) @IsUUID(undefined, { each: true })
+  messageIds: string[];
+}
+
+export class MarkReadResponseDto {
+  @ApiProperty({ description: 'Скільки нотаток щойно стали прочитаними (повтори і чужі id не рахуються)' })
+  updated: number;
 }
 
 // ----------------------------- Нотатки -----------------------------
@@ -60,10 +87,21 @@ export class CreateNoteDto {
 export class NoteMetaDto {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty() createdAt: Date;
-  @ApiProperty() isViewed: boolean;
+  @ApiProperty({ description: 'Магніт уже завантажив нотатку' }) isViewed: boolean;
+  @ApiProperty({ enum: NOTE_STATUSES, description: 'pending — чекає синку, delivered — на магніті, read — прочитано' })
+  status: NoteStatus;
+  @ApiProperty({ type: Date, nullable: true }) deliveredAt: Date | null;
+  @ApiProperty({ type: Date, nullable: true }) readAt: Date | null;
 
   static from(note: Note): NoteMetaDto {
-    return { id: note.id, createdAt: note.createdAt, isViewed: note.isViewed };
+    return {
+      id: note.id,
+      createdAt: note.createdAt,
+      isViewed: note.isViewed,
+      status: note.status,
+      deliveredAt: note.deliveredAt ?? null,
+      readAt: note.readAt ?? null,
+    };
   }
 }
 
@@ -84,21 +122,21 @@ export class NoteAuthorDto {
 }
 
 /** Нотатка в історії користувача: метадані + автор + бітмапи (для прев'ю і повторної відправки). */
-export class NoteHistoryItemDto {
-  @ApiProperty({ format: 'uuid' }) id: string;
-  @ApiProperty() createdAt: Date;
-  @ApiProperty({ description: 'Магніт уже завантажив нотатку (показав на E-Ink)' }) isViewed: boolean;
+export class NoteHistoryItemDto extends NoteMetaDto {
   @ApiProperty({ type: NoteAuthorDto, nullable: true, description: 'null — нотатка без автора (стара або акаунт видалено)' })
   author: NoteAuthorDto | null;
   @ApiProperty() black_b64: string;
   @ApiProperty() red_b64: string;
 
-  static from(note: Note): NoteHistoryItemDto {
+  static override from(note: Note): NoteHistoryItemDto {
     const author = note.author ?? null;
     return {
       id: note.id,
       createdAt: note.createdAt,
       isViewed: note.isViewed,
+      status: note.status,
+      deliveredAt: note.deliveredAt ?? null,
+      readAt: note.readAt ?? null,
       author: author ? { id: author.id, name: author.name, email: author.email } : null,
       black_b64: note.blackB64,
       red_b64: note.redB64,
@@ -126,16 +164,5 @@ export class NotesHistoryPageDto {
       hasMore: page.page * page.limit < page.total,
       deviceLastSeenAt: page.deviceLastSeenAt,
     };
-  }
-}
-
-export class NoteBitmapDto {
-  @ApiProperty({ format: 'uuid' }) id: string;
-  @ApiProperty() black_b64: string;
-  @ApiProperty() red_b64: string;
-  @ApiProperty() createdAt: Date;
-
-  static from(note: Note): NoteBitmapDto {
-    return { id: note.id, black_b64: note.blackB64, red_b64: note.redB64, createdAt: note.createdAt };
   }
 }

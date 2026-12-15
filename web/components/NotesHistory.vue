@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { NoteHistoryItem } from '~/types/api'
+import type { NoteHistoryItem, NoteStatus } from '~/types/api'
 import { errorText } from '~/utils/apiError'
 import { bitmapsToCanvas } from '~/utils/einkExporter'
 import { formatDateTime, initials, timeAgo } from '~/utils/format'
@@ -111,6 +111,20 @@ function authorLabel(note: NoteHistoryItem): string {
   return note.author.id === auth.user.value?.id ? 'Ти' : note.author.name
 }
 
+const STATUS_LABELS: Record<NoteStatus, string> = {
+  pending: 'Очікує синку',
+  delivered: 'На магніті (не прочитано)',
+  read: 'Прочитано'
+}
+
+/** Підказка бейджа: коли доставлено / прочитано. */
+function statusTitle(note: NoteHistoryItem): string | undefined {
+  const lines: string[] = []
+  if (note.deliveredAt) lines.push(`Доставлено: ${formatDateTime(note.deliveredAt)}`)
+  if (note.readAt) lines.push(`Прочитано: ${formatDateTime(note.readAt)}`)
+  return lines.join('\n') || undefined
+}
+
 defineExpose({ reload, refresh })
 
 onMounted(reload)
@@ -164,9 +178,9 @@ watch(() => props.deviceId, () => {
               <span class="mini-avatar" aria-hidden="true">{{ note.author ? initials(note.author.name) : '?' }}</span>
               <span class="author-name">{{ authorLabel(note) }}</span>
             </div>
-            <span class="state" :class="{ viewed: note.isViewed }">
+            <span class="state" :class="note.status" :title="statusTitle(note)">
               <span class="dot" />
-              {{ note.isViewed ? 'На екрані магніта' : 'Очікує синку' }}
+              {{ STATUS_LABELS[note.status] }}
             </span>
             <button class="resend" :disabled="resendingId !== null" @click="resend(note)">
               <span v-if="resendingId === note.id" class="spinner small" />
@@ -285,8 +299,9 @@ watch(() => props.deviceId, () => {
   border-radius: 100px;
   background: var(--terracotta-wash);
   color: var(--terracotta-dark);
-  .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-  &.viewed { background: #E7F3EA; color: #3F8A57; }
+  .dot { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: currentColor; }
+  &.delivered { background: #FBF0D9; color: #8A5A12; }
+  &.read { background: #E7F3EA; color: #3F8A57; }
 }
 
 .resend {

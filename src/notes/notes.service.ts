@@ -1,11 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 import type { FindOptionsSelect } from 'typeorm';
 import { Device } from '../devices/device.entity.js';
 import { DevicesService } from '../devices/devices.service.js';
 import type { User } from '../users/user.entity.js';
 import { WeatherService } from '../weather/weather.service.js';
+import { NoteBitmapDto } from './dto/notes.dto.js';
 import type { CreateNoteDto, SyncDto, SyncResponseDto } from './dto/notes.dto.js';
 import { Note } from './note.entity.js';
 
@@ -17,12 +18,22 @@ export interface NotesHistoryPage {
   deviceLastSeenAt: Date | null;
 }
 
-/** Скільки нотаток перемикає кнопка на магніті. */
+/** Скільки останніх нотаток віддає GET /devices/notes/recent. */
 export const RECENT_NOTES_LIMIT = 3;
 
+/** Скільки непрочитаних віддає один синк (~40 КБ кожна); решта — після підтвердження прочитання. */
+export const UNREAD_MESSAGES_LIMIT = 10;
+
 /** Без важких бітмапів. */
-const NOTE_META_SELECT: FindOptionsSelect<Note> = { id: true, createdAt: true, isViewed: true };
+const NOTE_META_SELECT: FindOptionsSelect<Note> = {
+  id: true,
+  createdAt: true,
+  isViewed: true,
+  deliveredAt: true,
+  readAt: true,
+};
 const NEWEST_FIRST = { createdAt: 'DESC', id: 'DESC' } as const;
+const OLDEST_FIRST = { createdAt: 'ASC', id: 'ASC' } as const;
 
 @Injectable()
 export class NotesService {
@@ -34,10 +45,10 @@ export class NotesService {
   ) {}
 
   // ---------------------------------------------------------------------------
-  // ESP32: етап 1 — легкий синк телеметрії
+  // ESP32: синк телеметрії + черга непрочитаних
   // ---------------------------------------------------------------------------
 
-  /** Телеметрія + стан нотаток + готова погода (з кешу бекенду; null, якщо Open-Meteo недоступний). */
+  /** Телеметрія + непрочитані нотатки + готова погода (з кешу бекенду; null, якщо Open-Meteo недоступний). */
   async sync(device: Device, dto: SyncDto): Promise<SyncResponseDto> {
     const telemetry: Partial<Device> = { lastSeenAt: new Date() };
     if (dto.temperature !== undefined) telemetry.temperature = dto.temperature;
@@ -46,39 +57,50 @@ export class NotesService {
     if (dto.batteryLevel !== undefined) telemetry.batteryLevel = dto.batteryLevel;
     await this.devices.update({ id: device.id }, telemetry);
 
-    const [latest, unreadCount, isPaired, weather] = await Promise.all([
-      this.notes.findOne({ where: { deviceId: device.id }, select: { id: true }, order: NEWEST_FIRST }),
-      this.notes.count({ where: { deviceId: device.id, isViewed: false } }),
+    const [unreadCount, isPaired, weather] = await Promise.all([
+      this.notes.count({ where: { deviceId: device.id, readAt: IsNull() } }),
       this.devicesService.isPaired(device.id),
       this.weather.forLocation(device),
     ]);
-    const latestNoteId = latest?.id ?? null;
+    // Без власників магніт показує QR і опитує синк кожні 18 с — нотатки йому поки не потрібні
+    const unread = isPaired && unreadCount > 0 ? await this.deliverUnread(device) : [];
 
     return {
       isPaired,
       pairingCode: device.pairingCode,
-      latestNoteId,
-      hasNewNote: latestNoteId !== null && latestNoteId !== (dto.lastKnownNoteId ?? null),
       unreadCount,
       weather,
+      unreadMessages: unread.map((n) => NoteBitmapDto.from(n)),
     };
   }
 
+  /**
+   * Магніт підтверджує, що нотатки прогорнули кнопкою. Чужі й уже видалені id пропускаємо без помилки:
+   * інакше магніт не зміг би очистити свій список і повторював би запит вічно. Повтор не змінює readAt.
+   */
+  async markRead(device: Device, messageIds: string[]): Promise<number> {
+    const result = await this.notes.update(
+      { id: In(messageIds), deviceId: device.id, readAt: IsNull() },
+      { readAt: () => 'NOW()', deliveredAt: () => 'COALESCE("delivered_at", NOW())', isViewed: true },
+    );
+    return result.affected ?? 0;
+  }
+
   // ---------------------------------------------------------------------------
-  // ESP32: етап 2 — завантаження бітмапу (лише коли hasNewNote / перемикання)
+  // ESP32: окремі нотатки (остання / недавні / за id); прочитаними їх не позначає
   // ---------------------------------------------------------------------------
 
   async takeLatest(device: Device): Promise<Note> {
     const note = await this.notes.findOne({ where: { deviceId: device.id }, order: NEWEST_FIRST });
     if (!note) throw new NotFoundException('Device has no notes yet');
-    return this.markViewed(note);
+    return this.markDelivered(note);
   }
 
   async takeById(device: Device, noteId: string): Promise<Note> {
     // Фільтр по deviceId: чужа нотатка — просто 404
     const note = await this.notes.findOneBy({ id: noteId, deviceId: device.id });
     if (!note) throw new NotFoundException('Note not found');
-    return this.markViewed(note);
+    return this.markDelivered(note);
   }
 
   recent(device: Device): Promise<Note[]> {
@@ -121,11 +143,24 @@ export class NotesService {
     return { items, total, page, limit, deviceLastSeenAt: device.lastSeenAt };
   }
 
-  private async markViewed(note: Note): Promise<Note> {
-    if (!note.isViewed) {
-      await this.notes.update({ id: note.id }, { isViewed: true });
-      note.isViewed = true;
-    }
+  /** Найстаріші непрочитані з бітмапами; тим, що їдуть на магніт уперше, ставить deliveredAt. */
+  private async deliverUnread(device: Device): Promise<Note[]> {
+    const unread = await this.notes.find({
+      where: { deviceId: device.id, readAt: IsNull() },
+      order: OLDEST_FIRST,
+      take: UNREAD_MESSAGES_LIMIT,
+    });
+    await this.setDelivered(unread.filter((n) => !n.deliveredAt).map((n) => n.id));
+    return unread;
+  }
+
+  private async markDelivered(note: Note): Promise<Note> {
+    if (!note.deliveredAt) await this.setDelivered([note.id]);
     return note;
+  }
+
+  private async setDelivered(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    await this.notes.update({ id: In(ids), deliveredAt: IsNull() }, { deliveredAt: () => 'NOW()', isViewed: true });
   }
 }

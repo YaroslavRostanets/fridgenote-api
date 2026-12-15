@@ -84,6 +84,6 @@ users/                     User
 auth/                      POST /auth/google, GET /auth/me, JwtAuthGuard
 devices/                   Device, register / pair / reset-pairing, DeviceTokenGuard
 health/                    GET /health, keep-alive для Render
-notes/                     Note, sync і нотатки для ESP32, POST /devices/:id/notes
+notes/                     Note, sync з чергою непрочитаних, POST /device/messages/read, нотатки користувача
 weather/                   Open-Meteo: погода для /devices/sync і пошук міст, кеш у пам'яті 30 хв
 ```

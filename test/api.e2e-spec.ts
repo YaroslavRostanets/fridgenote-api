@@ -11,7 +11,7 @@ import { JwtAuthGuard } from '../src/auth/jwt-auth.guard.js';
 import { DeviceTokenGuard } from '../src/devices/device-token.guard.js';
 import { DevicesController } from '../src/devices/devices.controller.js';
 import { DevicesService } from '../src/devices/devices.service.js';
-import { DeviceSyncController } from '../src/notes/device-sync.controller.js';
+import { DeviceMessagesController, DeviceSyncController } from '../src/notes/device-sync.controller.js';
 import { NotesService } from '../src/notes/notes.service.js';
 import { UserNotesController } from '../src/notes/user-notes.controller.js';
 
@@ -32,7 +32,16 @@ const DEVICE = {
   timezone: 'Europe/Kyiv',
   lastSeenAt: new Date(),
 };
-const NOTE = { id: '3c9d2e61-5b7a-4f0e-8c1d-2a6b9e4f7d55', createdAt: new Date(), isViewed: false, blackB64: 'b', redB64: 'r' };
+const NOTE = {
+  id: '3c9d2e61-5b7a-4f0e-8c1d-2a6b9e4f7d55',
+  createdAt: new Date(),
+  isViewed: false,
+  status: 'pending',
+  deliveredAt: null,
+  readAt: null,
+  blackB64: 'b',
+  redB64: 'r',
+};
 const b64 = (bytes: number) => Buffer.alloc(bytes, 0x0f).toString('base64');
 
 describe('FridgeNote API (HTTP layer)', () => {
@@ -47,7 +56,8 @@ describe('FridgeNote API (HTTP layer)', () => {
     updateForUser: vi.fn(async () => DEVICE),
   };
   const notes = {
-    sync: vi.fn(async () => ({ isPaired: true, latestNoteId: NOTE.id, hasNewNote: true, unreadCount: 1 })),
+    sync: vi.fn(async () => ({ isPaired: true, unreadCount: 1, unreadMessages: [] })),
+    markRead: vi.fn(async () => 1),
     takeLatest: vi.fn(async () => NOTE),
     takeById: vi.fn(async () => NOTE),
     recent: vi.fn(async () => [NOTE]),
@@ -65,7 +75,7 @@ describe('FridgeNote API (HTTP layer)', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
-      controllers: [AuthController, DevicesController, DeviceSyncController, UserNotesController],
+      controllers: [AuthController, DevicesController, DeviceSyncController, DeviceMessagesController, UserNotesController],
       providers: [
         { provide: AuthService, useValue: auth },
         { provide: DevicesService, useValue: devices },
@@ -174,7 +184,7 @@ describe('FridgeNote API (HTTP layer)', () => {
     const res = await request(app.getHttpServer()).get('/api/devices/notes/recent').expect(200);
     expect(notes.recent).toHaveBeenCalled();
     expect(notes.takeById).not.toHaveBeenCalled();
-    expect(res.body).toEqual([{ id: NOTE.id, createdAt: NOTE.createdAt.toISOString(), isViewed: false }]);
+    expect(res.body).toEqual([{ id: NOTE.id, createdAt: NOTE.createdAt.toISOString(), isViewed: false, status: 'pending', deliveredAt: null, readAt: null }]);
   });
 
   it('GET /api/devices/notes/latest returns snake_case bitmaps', async () => {
@@ -191,11 +201,22 @@ describe('FridgeNote API (HTTP layer)', () => {
   it('POST /api/devices/sync accepts telemetry and rejects unknown fields', async () => {
     const res = await request(app.getHttpServer())
       .post('/api/devices/sync')
-      .send({ temperature: 22.4, humidity: 48, pressure: 1018, batteryLevel: 87, lastKnownNoteId: NOTE.id })
+      .send({ temperature: 22.4, humidity: 48, pressure: 1018, batteryLevel: 87 })
       .expect(200);
-    expect(res.body).toEqual({ isPaired: true, latestNoteId: NOTE.id, hasNewNote: true, unreadCount: 1 });
+    expect(res.body).toEqual({ isPaired: true, unreadCount: 1, unreadMessages: [] });
     await request(app.getHttpServer()).post('/api/devices/sync').send({ batteryLevel: 150 }).expect(400);
     await request(app.getHttpServer()).post('/api/devices/sync').send({ foo: 1 }).expect(400);
+  });
+
+  it('POST /api/device/messages/read acknowledges a list of UUIDs for the calling device', async () => {
+    const url = '/api/device/messages/read';
+    const res = await request(app.getHttpServer()).post(url).send({ messageIds: [NOTE.id] }).expect(200);
+    expect(res.body).toEqual({ updated: 1 });
+    expect(notes.markRead).toHaveBeenCalledWith(DEVICE, [NOTE.id]);
+    for (const body of [{}, { messageIds: [] }, { messageIds: ['nope'] }, { messageIds: NOTE.id }]) {
+      await request(app.getHttpServer()).post(url).send(body).expect(400);
+    }
+    expect(notes.markRead).toHaveBeenCalledTimes(1);
   });
 
   it('POST /api/devices/:id/notes requires exactly 15000 bytes per channel', async () => {
@@ -215,6 +236,9 @@ describe('FridgeNote API (HTTP layer)', () => {
       id: NOTE.id,
       createdAt: expect.any(String),
       isViewed: false,
+      status: 'pending',
+      deliveredAt: null,
+      readAt: null,
       author: { id: USER.id, name: 'A', email: 'a@b.c' },
       black_b64: 'b',
       red_b64: 'r',
@@ -241,6 +265,7 @@ describe('FridgeNote API (HTTP layer)', () => {
       '/api/auth/google',
       '/api/auth/google/redirect',
       '/api/auth/me',
+      '/api/device/messages/read',
       '/api/devices',
       '/api/devices/notes/latest',
       '/api/devices/notes/recent',

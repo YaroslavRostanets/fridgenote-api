@@ -3,6 +3,10 @@ import type { Relation } from 'typeorm';
 import { Device } from '../devices/device.entity.js';
 import { User } from '../users/user.entity.js';
 
+export const NOTE_STATUSES = ['pending', 'delivered', 'read'] as const;
+/** pending — чекає синку; delivered — уже на магніті, не прочитано; read — прогорнуто кнопкою. */
+export type NoteStatus = (typeof NOTE_STATUSES)[number];
+
 @Entity('notes')
 @Index('IDX_notes_device_id_created_at', ['deviceId', 'createdAt'])
 export class Note {
@@ -32,9 +36,23 @@ export class Note {
   @Column({ name: 'red_b64', type: 'text' })
   redB64: string;
 
+  /** Магніт уже завантажив нотатку (виставляється разом з deliveredAt). */
   @Column({ name: 'is_viewed', type: 'boolean', default: false })
   isViewed: boolean;
 
+  /** Коли магніт уперше отримав нотатку (синк або пряме завантаження). */
+  @Column({ name: 'delivered_at', type: 'timestamptz', nullable: true })
+  deliveredAt: Date | null;
+
+  /** Коли нотатку прогорнули кнопкою на магніті; null — ще в черзі непрочитаних. */
+  @Column({ name: 'read_at', type: 'timestamptz', nullable: true })
+  readAt: Date | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
+
+  get status(): NoteStatus {
+    if (this.readAt) return 'read';
+    return this.deliveredAt ? 'delivered' : 'pending';
+  }
 }

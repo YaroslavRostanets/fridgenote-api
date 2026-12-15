@@ -132,7 +132,7 @@ onMounted(() => {
   loadDevice()
   timer = setInterval(() => {
     loadDevice()
-    if (view.value === 'history') history.value?.refresh() // статуси «очікує синку» → «на екрані»
+    if (view.value === 'history') history.value?.refresh() // статуси «очікує синку» → «на магніті» → «прочитано»
   }, 60_000)
 })
 onUnmounted(() => {
