@@ -6,7 +6,8 @@ import { NoteHistoryItemDto } from './dto/notes.dto.js';
 import { Note } from './note.entity.js';
 import { NotesService } from './notes.service.js';
 
-const DEVICE = { id: 'device-1', pairingCode: 'WI-7KQ9-M2XD-4FJT' } as Device;
+const LOCATION = { city: 'Львів', latitude: 49.8383, longitude: 24.0232, timezone: 'Europe/Kyiv' };
+const DEVICE = { id: 'device-1', pairingCode: 'WI-7KQ9-M2XD-4FJT', ...LOCATION } as Device;
 const note = (id: string, fields: Partial<Note> = {}): Note =>
   Object.assign(new Note(), { id, createdAt: new Date(0), blackB64: 'b', redB64: 'r', deliveredAt: null, readAt: null }, fields);
 
@@ -39,6 +40,29 @@ describe('NotesService unread queue', () => {
       expect.objectContaining({ id: expect.objectContaining({ value: ['b'] }) }),
       expect.objectContaining({ isViewed: true }),
     );
+  });
+
+  it('omits bitmaps the magnet already has, but still stamps them as delivered', async () => {
+    const { service, notes } = setup([note('a'), note('b')]);
+    notes.find.mockResolvedValueOnce([note('a'), note('b')]).mockResolvedValueOnce([note('b')]);
+    const res = await service.sync(DEVICE, { cachedIds: ['a', 'unknown'] });
+    expect(res.unreadMessages).toEqual([
+      { id: 'a', createdAt: new Date(0), cached: true },
+      { id: 'b', createdAt: new Date(0), black_b64: 'b', red_b64: 'r' },
+    ]);
+    expect(notes.find).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { id: expect.objectContaining({ value: ['b'] }) } }),
+    );
+    expect(notes.update).toHaveBeenCalledWith(
+      expect.objectContaining({ id: expect.objectContaining({ value: ['a', 'b'] }) }),
+      expect.any(Object),
+    );
+  });
+
+  it('gives the magnet its clock and weather location', async () => {
+    const res = await setup([]).service.sync(DEVICE, {});
+    expect(res.location).toEqual(LOCATION);
+    expect(Math.abs(res.serverTime - Date.now() / 1000)).toBeLessThan(5);
   });
 
   it('does not deliver notes while nobody has paired the device', async () => {

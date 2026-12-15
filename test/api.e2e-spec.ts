@@ -205,6 +205,9 @@ describe('FridgeNote API (HTTP layer)', () => {
       .expect(200);
     expect(res.body).toEqual({ isPaired: true, unreadCount: 1, unreadMessages: [] });
     await request(app.getHttpServer()).post('/api/devices/sync').send({ batteryLevel: 150 }).expect(400);
+    await request(app.getHttpServer()).post('/api/devices/sync').send({ cachedIds: [NOTE.id] }).expect(200);
+    expect(notes.sync).toHaveBeenLastCalledWith(DEVICE, { cachedIds: [NOTE.id] });
+    await request(app.getHttpServer()).post('/api/devices/sync').send({ cachedIds: ['nope'] }).expect(400);
     await request(app.getHttpServer()).post('/api/devices/sync').send({ foo: 1 }).expect(400);
   });
 

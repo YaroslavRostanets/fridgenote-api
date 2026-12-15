@@ -9,6 +9,9 @@ import type { NotesHistoryPage } from '../notes.service.js';
 
 // ----------------------------- Синк ESP32 -----------------------------
 
+/** Черга магніта — до 10 нотаток; решта — запас. */
+export const MAX_CACHED_IDS = 50;
+
 export class SyncDto {
   @ApiPropertyOptional({ example: 22.4, description: '°C (BME280)' })
   @IsOptional() @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(-60) @Max(100)
@@ -25,6 +28,16 @@ export class SyncDto {
   @ApiPropertyOptional({ example: 87, description: '%' })
   @IsOptional() @IsInt() @Min(0) @Max(100)
   batteryLevel?: number;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    isArray: true,
+    maxItems: MAX_CACHED_IDS,
+    description: 'Нотатки, чиї бітмапи вже є в пам’яті магніта: їх повертаємо без бітмапів, з cached: true',
+  })
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_CACHED_IDS) @IsUUID(undefined, { each: true })
+  cachedIds?: string[];
 }
 
 /** Нотатка з бітмапами для рендеру на E-Ink. */
@@ -39,6 +52,23 @@ export class NoteBitmapDto {
   }
 }
 
+/** Непрочитана нотатка у відповіді синку: з бітмапами або, якщо вона вже є на магніті, лише cached: true. */
+export class UnreadMessageDto {
+  @ApiProperty({ format: 'uuid' }) id: string;
+  @ApiProperty() createdAt: Date;
+  @ApiPropertyOptional({ description: 'Немає, якщо cached' }) black_b64?: string;
+  @ApiPropertyOptional({ description: 'Немає, якщо cached' }) red_b64?: string;
+  @ApiPropertyOptional({ enum: [true], description: 'Бітмапи вже на магніті (id був у cachedIds)' }) cached?: true;
+}
+
+/** Місто погоди пристрою (для офлайн-кешу магніта). */
+export class SyncLocationDto {
+  @ApiProperty({ example: 'Львів' }) city: string;
+  @ApiProperty({ example: 49.8383 }) latitude: number;
+  @ApiProperty({ example: 24.0232 }) longitude: number;
+  @ApiProperty({ example: 'Europe/Kyiv' }) timezone: string;
+}
+
 export class SyncResponseDto {
   @ApiProperty({ description: 'Хоча б один акаунт додав пристрій' }) isPaired: boolean;
   @ApiProperty({ example: 'WI-7KQ9-M2XD-4FJT', description: 'Поточний код для QR (міг змінитися після reset-pairing)' })
@@ -50,12 +80,15 @@ export class SyncResponseDto {
     description: 'Погода для міста пристрою (кеш бекенду до 30 хв); null — Open-Meteo недоступний',
   })
   weather: WeatherDto | null;
+  @ApiProperty({ type: SyncLocationDto }) location: SyncLocationDto;
+  @ApiProperty({ example: 1797330000, description: 'Поточний час сервера, Unix-секунди UTC — для годинника магніта' })
+  serverTime: number;
   @ApiProperty({
-    type: NoteBitmapDto,
+    type: UnreadMessageDto,
     isArray: true,
     description: 'Непрочитані нотатки, найстаріші спочатку, до 10; порожній масив, якщо пристрій не прив’язаний',
   })
-  unreadMessages: NoteBitmapDto[];
+  unreadMessages: UnreadMessageDto[];
 }
 
 /** Скільки id приймає одне підтвердження (черга магніта — до 10, решта — запас після офлайну). */

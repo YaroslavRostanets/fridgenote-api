@@ -6,8 +6,7 @@ import { Device } from '../devices/device.entity.js';
 import { DevicesService } from '../devices/devices.service.js';
 import type { User } from '../users/user.entity.js';
 import { WeatherService } from '../weather/weather.service.js';
-import { NoteBitmapDto } from './dto/notes.dto.js';
-import type { CreateNoteDto, SyncDto, SyncResponseDto } from './dto/notes.dto.js';
+import type { CreateNoteDto, SyncDto, SyncResponseDto, UnreadMessageDto } from './dto/notes.dto.js';
 import { Note } from './note.entity.js';
 
 export interface NotesHistoryPage {
@@ -63,14 +62,21 @@ export class NotesService {
       this.weather.forLocation(device),
     ]);
     // Без власників магніт показує QR і опитує синк кожні 18 с — нотатки йому поки не потрібні
-    const unread = isPaired && unreadCount > 0 ? await this.deliverUnread(device) : [];
+    const unreadMessages = isPaired && unreadCount > 0 ? await this.deliverUnread(device, dto.cachedIds ?? []) : [];
 
     return {
       isPaired,
       pairingCode: device.pairingCode,
       unreadCount,
       weather,
-      unreadMessages: unread.map((n) => NoteBitmapDto.from(n)),
+      location: {
+        city: device.city,
+        latitude: device.latitude,
+        longitude: device.longitude,
+        timezone: device.timezone,
+      },
+      serverTime: Math.floor(Date.now() / 1000),
+      unreadMessages,
     };
   }
 
@@ -143,15 +149,37 @@ export class NotesService {
     return { items, total, page, limit, deviceLastSeenAt: device.lastSeenAt };
   }
 
-  /** Найстаріші непрочитані з бітмапами; тим, що їдуть на магніт уперше, ставить deliveredAt. */
-  private async deliverUnread(device: Device): Promise<Note[]> {
+  /**
+   * Найстаріші непрочитані; тим, що їдуть на магніт уперше, ставить deliveredAt.
+   * Бітмапи (~40 КБ на нотатку) читаємо з БД і віддаємо лише для тих, яких магніт ще не має.
+   */
+  private async deliverUnread(device: Device, cachedIds: string[]): Promise<UnreadMessageDto[]> {
     const unread = await this.notes.find({
       where: { deviceId: device.id, readAt: IsNull() },
+      select: NOTE_META_SELECT,
       order: OLDEST_FIRST,
       take: UNREAD_MESSAGES_LIMIT,
     });
+    const cached = new Set(cachedIds.map((id) => id.toLowerCase()));
+    const missingIds = unread.filter((n) => !cached.has(n.id)).map((n) => n.id);
+    const bitmaps = new Map<string, Note>();
+    if (missingIds.length > 0) {
+      const notes = await this.notes.find({
+        where: { id: In(missingIds) },
+        select: { id: true, blackB64: true, redB64: true },
+      });
+      for (const note of notes) bitmaps.set(note.id, note);
+    }
+
+    const messages: UnreadMessageDto[] = [];
+    for (const { id, createdAt } of unread) {
+      const bitmap = bitmaps.get(id);
+      if (cached.has(id)) messages.push({ id, createdAt, cached: true });
+      else if (bitmap) messages.push({ id, createdAt, black_b64: bitmap.blackB64, red_b64: bitmap.redB64 });
+      // інакше нотатку видалили між двома запитами (reset-pairing)
+    }
     await this.setDelivered(unread.filter((n) => !n.deliveredAt).map((n) => n.id));
-    return unread;
+    return messages;
   }
 
   private async markDelivered(note: Note): Promise<Note> {
